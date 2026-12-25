@@ -13,6 +13,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 
 	"github.com/davidetoniatti/qoget/internal/config"
 	"github.com/davidetoniatti/qoget/internal/history"
@@ -299,11 +300,14 @@ func TestLuckySearchesOnlyForTheQuery(t *testing.T) {
 }
 
 func TestSummaryCountsALinkThatCannotBeRead(t *testing.T) {
-	env, out := testEnvironment(t, strings.NewReader(""))
-	err := env.download(context.Background(), []string{"album:a1", "track:1"})
-	if err == nil || !strings.Contains(out.String(), "0 downloaded, 0 skipped, 2 failed") {
-		t.Errorf("err = %v, want both links counted as failed:\n%s", err, out)
-	}
+	// The waits between attempts pass on a fake clock.
+	synctest.Test(t, func(t *testing.T) {
+		env, out := testEnvironment(t, strings.NewReader(""))
+		err := env.download(context.Background(), []string{"album:a1", "track:1"})
+		if err == nil || !strings.Contains(out.String(), "0 downloaded, 0 skipped, 2 failed") {
+			t.Errorf("err = %v, want both links counted as failed:\n%s", err, out)
+		}
+	})
 }
 
 // Qobuz is asked for a default number of results when given none, so neither zero nor less

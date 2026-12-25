@@ -9,6 +9,7 @@ import (
 	"runtime"
 	"strings"
 	"testing"
+	"testing/synctest"
 
 	"github.com/davidetoniatti/qoget/internal/config"
 )
@@ -146,11 +147,14 @@ func TestLoginStripsQuotesAndSpace(t *testing.T) {
 
 // Only Qobuz can refuse a token; not reaching it says nothing about the one given.
 func TestLoginFailsWithoutBlamingTheToken(t *testing.T) {
-	env, _ := testEnvironment(t, strings.NewReader(""))
-	err := env.login(context.Background(), []string{"-token", "NEWTOKEN"})
-	if err == nil || strings.Contains(err.Error(), "refused") || !strings.Contains(err.Error(), "no network") {
-		t.Errorf("err = %v, want the network blamed", err)
-	}
+	// The waits between attempts pass on a fake clock.
+	synctest.Test(t, func(t *testing.T) {
+		env, _ := testEnvironment(t, strings.NewReader(""))
+		err := env.login(context.Background(), []string{"-token", "NEWTOKEN"})
+		if err == nil || strings.Contains(err.Error(), "refused") || !strings.Contains(err.Error(), "no network") {
+			t.Errorf("err = %v, want the network blamed", err)
+		}
+	})
 }
 
 // main prints the error a command returns, so the command itself prints only the usage.
