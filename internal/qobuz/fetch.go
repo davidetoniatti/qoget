@@ -19,8 +19,6 @@ func (c *Client) Fetch(ctx context.Context, trackID string, format Format, path 
 	var err error
 	for attempt := 1; attempt <= attempts; attempt++ {
 		if attempt > 1 {
-			c.logger.Warn("fetching a track again", "track", trackID,
-				"attempt", attempt, "attempts", attempts, "after", wait, "error", err)
 			select {
 			case <-ctx.Done():
 				return nil, errors.Join(err, ctx.Err())

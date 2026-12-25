@@ -277,16 +277,18 @@ func TestFileURLStopsWithItsCaller(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	requests := 0
+	real := http.DefaultTransport
+	http.DefaultTransport = roundTripper(func(r *http.Request) (*http.Response, error) {
+		requests++
+		cancel()
+		return &http.Response{
+			StatusCode: http.StatusBadRequest, Request: r, Header: http.Header{},
+			Body: io.NopCloser(strings.NewReader(`{"message":"Invalid Request Signature"}`)),
+		}, nil
+	})
+	t.Cleanup(func() { http.DefaultTransport = real })
 	client := qobuz.New(qobuz.Options{
 		APIURL: "http://qobuz.invalid", AuthToken: "token", AppID: "798273057", Secrets: []string{"a", "b"},
-		HTTPClient: &http.Client{Transport: roundTripper(func(r *http.Request) (*http.Response, error) {
-			requests++
-			cancel()
-			return &http.Response{
-				StatusCode: http.StatusBadRequest, Request: r, Header: http.Header{},
-				Body: io.NopCloser(strings.NewReader(`{"message":"Invalid Request Signature"}`)),
-			}, nil
-		})},
 	})
 
 	_, err := client.FileURL(ctx, "10000001", qobuz.FormatHiRes)

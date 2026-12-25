@@ -37,8 +37,8 @@ type bundle struct {
 // timezone. Which set signs successfully depends on the account, so all of them are kept
 // and tried in turn; the first two are swapped because the player itself prefers the
 // second.
-func fetchBundle(ctx context.Context, client *http.Client, playURL, userAgent string) (*bundle, error) {
-	login, err := getText(ctx, client, playURL+"/login", userAgent)
+func fetchBundle(ctx context.Context, client *http.Client, playURL string) (*bundle, error) {
+	login, err := getText(ctx, client, playURL+"/login")
 	if err != nil {
 		return nil, fmt.Errorf("qobuz: fetch login page: %w", err)
 	}
@@ -48,7 +48,7 @@ func fetchBundle(ctx context.Context, client *http.Client, playURL, userAgent st
 		return nil, fmt.Errorf("qobuz: no player bundle in %s/login", playURL)
 	}
 
-	js, err := getText(ctx, client, playURL+path[1], userAgent)
+	js, err := getText(ctx, client, playURL+path[1])
 	if err != nil {
 		return nil, fmt.Errorf("qobuz: fetch player bundle: %w", err)
 	}
@@ -142,12 +142,12 @@ func decodeBase64(s string) ([]byte, error) {
 	return base64.StdEncoding.DecodeString(s)
 }
 
-func getText(ctx context.Context, client *http.Client, url, userAgent string) (string, error) {
+func getText(ctx context.Context, client *http.Client, url string) (string, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
 	if err != nil {
 		return "", err
 	}
-	req.Header.Set("User-Agent", userAgent)
+	req.Header.Set("User-Agent", defaultUserAgent)
 
 	resp, err := client.Do(req)
 	if err != nil {

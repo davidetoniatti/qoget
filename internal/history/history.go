@@ -10,14 +10,11 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
-	"sync"
 )
 
 // Store is the file of downloaded ids. A nil *Store remembers nothing and skips nothing.
 type Store struct {
 	path string
-
-	mu   sync.Mutex
 	seen map[string]bool
 }
 
@@ -50,8 +47,6 @@ func (s *Store) Has(kind, id string) bool {
 	if s == nil {
 		return false
 	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
 	return s.seen[key(kind, id)]
 }
 
@@ -60,8 +55,6 @@ func (s *Store) Add(kind, id string) error {
 	if s == nil {
 		return nil
 	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
 	k := key(kind, id)
 	if s.seen[k] {
 		return nil

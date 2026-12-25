@@ -15,7 +15,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"log/slog"
 	"net"
 	"net/http"
 	"net/url"
@@ -24,7 +23,6 @@ import (
 	"sort"
 	"strconv"
 	"strings"
-	"sync"
 	"time"
 )
 
@@ -79,7 +77,6 @@ type Client struct {
 	stream     *http.Client
 	apiURL     string
 	playURL    string
-	userAgent  string
 	authToken  string
 	noFallback bool
 
@@ -89,12 +86,10 @@ type Client struct {
 	stallTimeout time.Duration
 	attempts     int
 	retryWait    time.Duration
-	logger       *slog.Logger
 
-	// mu guards the credentials read out of the player bundle. secret is the index of the
-	// one that last signed successfully: secrets are tried in turn, and remembering the
-	// winner keeps every later track from repeating the failures.
-	mu      sync.Mutex
+	// appID and secrets are read out of the player bundle. secret is the index of the one
+	// that last signed successfully: secrets are tried in turn, and remembering the winner
+	// keeps every later track from repeating the failures.
 	appID   string
 	secrets []string
 	secret  int
@@ -109,9 +104,6 @@ type Options struct {
 	// NoFallback refuses a lower quality than the one asked for instead of accepting the
 	// best Qobuz will give in the same container.
 	NoFallback bool
-
-	// HTTPClient overrides the transport.
-	HTTPClient *http.Client
 
 	// APIURL and PlayURL override the service addresses, for tests.
 	APIURL, PlayURL string
@@ -129,22 +121,23 @@ type Options struct {
 	Attempts  int
 	RetryWait time.Duration
 
-	// Logger records a file being fetched again. Nothing else in this package logs.
-	Logger *slog.Logger
-
 	// AppID and Secrets skip reading the player bundle when they are already known.
 	AppID   string
 	Secrets []string
-
-	UserAgent string
 }
 
 func New(opts Options) *Client {
-	c := &Client{
-		http:         opts.HTTPClient,
-		apiURL:       strings.TrimSuffix(orDefault(opts.APIURL, defaultAPIURL), "/"),
-		playURL:      strings.TrimSuffix(orDefault(opts.PlayURL, defaultPlayURL), "/"),
-		userAgent:    orDefault(opts.UserAgent, defaultUserAgent),
+	streamTimeout := orDuration(opts.StreamTimeout, defaultTimeout)
+	return &Client{
+		http: &http.Client{Timeout: orDuration(opts.Timeout, defaultTimeout)},
+		stream: &http.Client{Transport: &http.Transport{
+			Proxy:                 http.ProxyFromEnvironment,
+			DialContext:           (&net.Dialer{Timeout: streamTimeout}).DialContext,
+			TLSHandshakeTimeout:   streamTimeout,
+			ResponseHeaderTimeout: streamTimeout,
+		}},
+		apiURL:       orDefault(opts.APIURL, defaultAPIURL),
+		playURL:      orDefault(opts.PlayURL, defaultPlayURL),
 		authToken:    opts.AuthToken,
 		noFallback:   opts.NoFallback,
 		appID:        opts.AppID,
@@ -152,25 +145,7 @@ func New(opts Options) *Client {
 		stallTimeout: orDuration(opts.StallTimeout, defaultStallTimeout),
 		attempts:     orPositive(opts.Attempts, defaultAttempts),
 		retryWait:    orDuration(opts.RetryWait, defaultRetryWait),
-		logger:       opts.Logger,
 	}
-	if c.logger == nil {
-		c.logger = slog.New(slog.DiscardHandler)
-	}
-	if c.http != nil {
-		c.stream = c.http
-		return c
-	}
-
-	streamTimeout := orDuration(opts.StreamTimeout, defaultTimeout)
-	c.http = &http.Client{Timeout: orDuration(opts.Timeout, defaultTimeout)}
-	c.stream = &http.Client{Transport: &http.Transport{
-		Proxy:                 http.ProxyFromEnvironment,
-		DialContext:           (&net.Dialer{Timeout: streamTimeout}).DialContext,
-		TLSHandshakeTimeout:   streamTimeout,
-		ResponseHeaderTimeout: streamTimeout,
-	}}
-	return c
 }
 
 func orDuration(value, fallback time.Duration) time.Duration {
@@ -375,11 +350,11 @@ func (c *Client) FileURL(ctx context.Context, trackID string, preferred Format) 
 
 	var lastErr error
 	for _, format := range formats {
-		for offset := range c.secretCount() {
-			index, secret := c.secretAt(offset)
-			file, err := c.signedFileURL(ctx, trackID, format, secret)
+		for offset := range c.secrets {
+			index := (c.secret + offset) % len(c.secrets)
+			file, err := c.signedFileURL(ctx, trackID, format, c.secrets[index])
 			if err == nil {
-				c.rememberSecret(index)
+				c.secret = index
 				return file, nil
 			}
 			if cause := ctx.Err(); cause != nil {
@@ -469,7 +444,7 @@ func (c *Client) open(ctx context.Context, url string) (io.ReadCloser, int64, er
 		cancel()
 		return nil, 0, err
 	}
-	req.Header.Set("User-Agent", c.userAgent)
+	req.Header.Set("User-Agent", defaultUserAgent)
 
 	resp, err := c.stream.Do(req)
 	if err != nil {
@@ -597,14 +572,11 @@ func (p *progressWriter) Write(b []byte) (int, error) {
 
 // ensureBundle reads the app id and secrets from the player, once.
 func (c *Client) ensureBundle(ctx context.Context) error {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-
 	if c.appID != "" && len(c.secrets) > 0 {
 		return nil
 	}
 
-	b, err := fetchBundle(ctx, c.http, c.playURL, c.userAgent)
+	b, err := fetchBundle(ctx, c.http, c.playURL)
 	if err != nil {
 		return err
 	}
@@ -612,60 +584,24 @@ func (c *Client) ensureBundle(ctx context.Context) error {
 	return nil
 }
 
-// appIdentifier returns the app id, reading the player bundle if it is not known yet. The
-// catalogue needs it and nothing else.
-func (c *Client) appIdentifier(ctx context.Context) (string, error) {
-	c.mu.Lock()
-	appID := c.appID
-	c.mu.Unlock()
-	if appID != "" {
-		return appID, nil
-	}
-
-	if err := c.ensureBundle(ctx); err != nil {
-		return "", err
-	}
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	return c.appID, nil
-}
-
-func (c *Client) secretCount() int {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	return len(c.secrets)
-}
-
-// secretAt returns the offset-th secret to try, starting from the one that last worked.
-func (c *Client) secretAt(offset int) (int, string) {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	index := (c.secret + offset) % len(c.secrets)
-	return index, c.secrets[index]
-}
-
-func (c *Client) rememberSecret(index int) {
-	c.mu.Lock()
-	c.secret = index
-	c.mu.Unlock()
-}
-
 // get calls the API and decodes the response into out.
 func (c *Client) get(ctx context.Context, path string, query url.Values, out any) error {
-	appID, err := c.appIdentifier(ctx)
-	if err != nil {
-		return err
+	// The catalogue needs the app id and nothing else, so secrets are not asked for here.
+	if c.appID == "" {
+		if err := c.ensureBundle(ctx); err != nil {
+			return err
+		}
 	}
-	query.Set("app_id", appID)
+	query.Set("app_id", c.appID)
 
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet,
 		c.apiURL+"/"+path+"?"+query.Encode(), nil)
 	if err != nil {
 		return fmt.Errorf("qobuz: build request: %w", err)
 	}
-	req.Header.Set("User-Agent", c.userAgent)
+	req.Header.Set("User-Agent", defaultUserAgent)
 	req.Header.Set("Accept", "application/json")
-	req.Header.Set("X-App-Id", appID)
+	req.Header.Set("X-App-Id", c.appID)
 	if c.authToken != "" {
 		req.Header.Set("X-User-Auth-Token", c.authToken)
 	}
