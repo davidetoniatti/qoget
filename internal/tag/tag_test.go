@@ -3,6 +3,7 @@ package tag_test
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -136,5 +137,53 @@ func TestWriteMP3(t *testing.T) {
 func TestWriteRefusesOtherContainers(t *testing.T) {
 	if err := tag.Write(filepath.Join(t.TempDir(), "x.ogg"), sample()); err == nil {
 		t.Error("an unknown extension should be refused")
+	}
+}
+
+// Artwork a FLAC cannot hold costs the picture, never the other tags.
+func TestWriteFLACLeavesOutUnusableCovers(t *testing.T) {
+	for name, tc := range map[string]struct {
+		cover    []byte
+		pictures int
+	}{
+		"not an image": {[]byte("<html>not found</html>"), 0},
+		"truncated":    {qobuztest.FixtureBytes("cover.jpg")[:100], 0},
+	} {
+		t.Run(name, func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "01. Opening Track.flac")
+			if err := os.WriteFile(path, qobuztest.FixtureBytes("blank.flac"), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			tags := sample()
+			tags.Cover = tc.cover
+			if err := tag.Write(path, tags); err != nil {
+				t.Fatalf("Write: %v", err)
+			}
+
+			f, err := flac.ParseFile(path)
+			if err != nil {
+				t.Fatalf("the file no longer parses: %v", err)
+			}
+			var pictures int
+			var comments []string
+			for _, block := range f.Meta {
+				switch block.Type {
+				case flac.Picture:
+					pictures++
+				case flac.VorbisComment:
+					c, err := flacvorbis.ParseFromMetaDataBlock(*block)
+					if err != nil {
+						t.Fatal(err)
+					}
+					comments = c.Comments
+				}
+			}
+			if pictures != tc.pictures {
+				t.Errorf("%d pictures, want %d", pictures, tc.pictures)
+			}
+			if !slices.Contains(comments, "TITLE=Opening Track") || !slices.Contains(comments, "DISCTOTAL=1") {
+				t.Errorf("comments = %q, want every other tag", comments)
+			}
+		})
 	}
 }

@@ -30,7 +30,8 @@ type Tags struct {
 	DiscNumber  int
 	DiscTotal   int
 
-	// Cover is the front cover to embed, JPEG or PNG; nil embeds nothing.
+	// Cover is the front cover to embed, JPEG or PNG; nil embeds nothing. A FLAC goes without
+	// one it cannot hold, and that is not an error.
 	Cover []byte
 }
 

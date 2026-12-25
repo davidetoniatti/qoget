@@ -1,7 +1,6 @@
 package tag
 
 import (
-	"fmt"
 	"os"
 
 	"github.com/go-flac/flacpicture"
@@ -50,12 +49,12 @@ func writeFLAC(path string, t *Tags) error {
 	f.Meta = append(f.Meta, &commentBlock)
 
 	if len(t.Cover) > 0 {
+		// Artwork is an extra: a cover that does not decode is left out, not an untagged track.
 		picture, err := flacpicture.NewFromImageData(flacpicture.PictureTypeFrontCover, "", t.Cover, t.coverMIME())
-		if err != nil {
-			return fmt.Errorf("build picture block: %w", err)
+		if err == nil {
+			pictureBlock := picture.Marshal()
+			f.Meta = append(f.Meta, &pictureBlock)
 		}
-		pictureBlock := picture.Marshal()
-		f.Meta = append(f.Meta, &pictureBlock)
 	}
 	return replaceFLAC(path, f)
 }
