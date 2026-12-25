@@ -37,6 +37,7 @@ var ErrNotQobuz = errors.New("link: not a Qobuz URL")
 //	https://www.qobuz.com/us-en/track/<id>
 //	https://open.qobuz.com/album/<id>   https://play.qobuz.com/album/<id>
 //	https://open.qobuz.com/artist/<id>  https://open.qobuz.com/playlist/<id>
+//	https://www.qobuz.com/fr-fr/playlists/<slug>/<id>
 //	https://www.qobuz.com/playlist/<id>
 //
 // A bare "<kind>:<id>" (album:abcdefghijklm, track:200000001) is accepted too, for things
@@ -82,7 +83,7 @@ func Parse(raw string) (Link, error) {
 		kind = Artist
 	case "label":
 		kind = Label
-	case "playlist":
+	case "playlist", "playlists":
 		kind = Playlist
 	default:
 		return Link{}, fmt.Errorf("link: %s is not an album, track, artist, label or playlist", raw)

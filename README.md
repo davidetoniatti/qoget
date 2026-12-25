@@ -99,7 +99,7 @@ Accepted URL forms:
 | track | `www.qobuz.com/<locale>/track/<id>`, `open.qobuz.com/track/<id>` |
 | artist | `www.qobuz.com/<locale>/interpreter/<slug>/<id>`, `open.qobuz.com/artist/<id>` |
 | label | `www.qobuz.com/<locale>/label/<slug>/<id>` |
-| playlist | `www.qobuz.com/<locale>/playlist/<slug>/<id>`, `open.qobuz.com/playlist/<id>` |
+| playlist | `www.qobuz.com/<locale>/playlists/<slug>/<id>`, `www.qobuz.com/<locale>/playlist/<slug>/<id>`, `open.qobuz.com/playlist/<id>` |
 
 ### Search
 

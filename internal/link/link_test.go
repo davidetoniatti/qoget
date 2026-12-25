@@ -35,6 +35,8 @@ func TestParse(t *testing.T) {
 		{"https://www.qobuz.com/us-en/label/some-label/page/2", link.Link{Kind: link.Label, ID: "some-label"}},
 		// An artist whose slug is "page" is not a page number.
 		{"https://www.qobuz.com/it-it/interpreter/page/123456", link.Link{Kind: link.Artist, ID: "123456"}},
+		{"https://www.qobuz.com/fr-fr/playlists/some-playlist/3000001", link.Link{Kind: link.Playlist, ID: "3000001"}},
+		{"https://www.qobuz.com/fr-fr/playlists/3000001", link.Link{Kind: link.Playlist, ID: "3000001"}},
 		{"album:abcdefghijklm", link.Link{Kind: link.Album, ID: "abcdefghijklm"}},
 		{"track:200000001", link.Link{Kind: link.Track, ID: "200000001"}},
 	} {
