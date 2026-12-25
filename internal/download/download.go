@@ -13,6 +13,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -164,7 +165,7 @@ func (d *Downloader) Album(ctx context.Context, album *qobuz.Album) (Result, err
 		outcome, err := d.fetchTrack(ctx, track, format, filepath.Join(dir, rel), cover,
 			fmt.Sprintf("[%d/%d]", i+1, len(album.Tracks)), tagsFor(album, track, perMedium[track.Medium]))
 		result.Add(outcome)
-		if !errors.Is(err, errNameTaken) {
+		if outcome.Failed == 0 && !slices.Contains(names, rel) {
 			names = append(names, rel)
 		}
 		if err != nil {
@@ -277,7 +278,7 @@ func (d *Downloader) Playlist(ctx context.Context, playlist *qobuz.Playlist) (Re
 		outcome, err := d.fetchTrack(ctx, track, format, filepath.Join(dir, rel), cover,
 			fmt.Sprintf("[%d/%d]", i+1, len(playlist.Tracks)), tagsFor(album, track, album.TrackCount))
 		result.Add(outcome)
-		if !errors.Is(err, errNameTaken) {
+		if outcome.Failed == 0 && !slices.Contains(names, rel) {
 			names = append(names, rel)
 		}
 		if err != nil {

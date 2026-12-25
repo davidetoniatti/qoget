@@ -222,7 +222,7 @@ func TestOneFailingTrackDoesNotAbandonTheAlbum(t *testing.T) {
 	}
 	h := start(t, stub, qobuz.Options{})
 	store, _ := history.Open(filepath.Join(t.TempDir(), "h.txt"))
-	d := h.downloader(t, func(o *download.Options) { o.History = store })
+	d := h.downloader(t, func(o *download.Options) { o.History = store; o.AlbumM3U = true })
 
 	result, err := d.AlbumByID(context.Background(), "abc123def456g")
 	if !errors.Is(err, qobuz.ErrUnavailable) {
@@ -233,6 +233,10 @@ func TestOneFailingTrackDoesNotAbandonTheAlbum(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(result.Dir, "02. Second Track.flac")); err != nil {
 		t.Error("the other track should still have arrived")
+	}
+	m3u, err := os.ReadFile(filepath.Join(result.Dir, filepath.Base(result.Dir)+".m3u"))
+	if err != nil || string(m3u) != "#EXTM3U\n02. Second Track.flac\n" {
+		t.Errorf("m3u = %q, %v; want only the track that arrived", m3u, err)
 	}
 	if store.Has("album", "abc123def456g") {
 		t.Error("an incomplete album must not go into the history, so a later run finishes it")
@@ -721,16 +725,31 @@ func TestACollisionInsideAnAlbumIsListedOnce(t *testing.T) {
 	}
 }
 
-func TestTheSameTrackMetAgainIsSkipped(t *testing.T) {
-	stub := qobuztest.New(firstAlbum())
+// The .m3u lists what is on disk after the run, each file once: not a track that failed, and a
+// track met again, or already there from an earlier run, like any other.
+func TestAPlaylistM3UListsTheFilesOnDisk(t *testing.T) {
+	stub := qobuztest.New(firstAlbum(), boxSet())
 	stub.Playlists["77"] = qobuztest.Playlist{ID: "77", Name: "Mix",
-		Tracks: [][2]string{{"abc123def456g", "900000001"}, {"abc123def456g", "900000001"}}}
+		Tracks: [][2]string{{"box", "3"}, {"abc123def456g", "900000002"}, {"abc123def456g", "900000001"}, {"box", "3"}}}
+	stub.File = func(query url.Values) (int, map[string]any) {
+		if query.Get("track_id") == "900000002" {
+			return 200, map[string]any{"format_id": 27}
+		}
+		return 200, map[string]any{"url": stub.BaseURL + "/stream/" + query.Get("track_id") + ".flac", "format_id": 27}
+	}
 	h := start(t, stub, qobuz.Options{})
-	d := h.downloader(t, func(o *download.Options) { o.TrackFormat = "{tracktitle}" })
 
-	result, err := d.PlaylistByID(context.Background(), "77")
-	if err != nil || result.Downloaded != 1 || result.Skipped != 1 {
-		t.Errorf("result = %+v, %v; want 1 downloaded and 1 skipped", result, err)
+	for _, want := range []download.Result{{Downloaded: 2, Skipped: 1, Failed: 1}, {Skipped: 3, Failed: 1}} {
+		d := h.downloader(t, func(o *download.Options) { o.TrackFormat = "{tracktitle}" })
+		result, err := d.PlaylistByID(context.Background(), "77")
+		want.Dir = result.Dir
+		if err == nil || result != want {
+			t.Errorf("result = %+v, %v; want %+v", result, err, want)
+		}
+		m3u, err := os.ReadFile(filepath.Join(result.Dir, "Mix.m3u"))
+		if err != nil || string(m3u) != "#EXTM3U\nTrack Three.flac\nOpening Track.flac\n" {
+			t.Errorf("m3u = %q, %v; want the two files on disk, once each", m3u, err)
+		}
 	}
 }
 
