@@ -344,7 +344,11 @@ func (s *session) find(ctx context.Context, w io.Writer, kind, query string, lim
 func (s *session) fetchAll(ctx context.Context, w io.Writer, links []link.Link) error {
 	var total download.Result
 	var failures []error
-	for _, l := range links {
+	for i, l := range links {
+		if err := ctx.Err(); err != nil {
+			failures = append(failures, fmt.Errorf("%d of %d links not started: %w", len(links)-i, len(links), err))
+			break
+		}
 		result, err := s.fetch(ctx, l)
 		total.Add(result)
 		if err != nil {
@@ -353,9 +357,6 @@ func (s *session) fetchAll(ctx context.Context, w io.Writer, links []link.Link) 
 			if result == (download.Result{}) {
 				total.Failed++
 			}
-		}
-		if ctx.Err() != nil {
-			break
 		}
 	}
 	return report(w, total, errors.Join(failures...))

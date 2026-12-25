@@ -14,6 +14,8 @@ import (
 	"sync/atomic"
 	"testing"
 
+	"github.com/davidetoniatti/qoget/internal/config"
+	"github.com/davidetoniatti/qoget/internal/history"
 	"github.com/davidetoniatti/qoget/internal/link"
 	"github.com/davidetoniatti/qoget/internal/qobuz/qobuztest"
 )
@@ -334,5 +336,53 @@ func TestSearchNamesTheAlbumArtistOfATrackWithoutAPerformer(t *testing.T) {
 		if !strings.Contains(out.String(), want) {
 			t.Errorf("no %q in:\n%s", want, out)
 		}
+	}
+}
+
+// cancelOn is an output that interrupts the command once it has printed some text.
+type cancelOn struct {
+	strings.Builder
+	text   string
+	cancel context.CancelFunc
+}
+
+func (c *cancelOn) Write(p []byte) (int, error) {
+	if strings.Contains(string(p), c.text) {
+		c.cancel()
+	}
+	return c.Builder.Write(p)
+}
+
+// An interruption may come while a link that has nothing left to fetch is ending well.
+func TestInterruptFailsOnlyWithLinksLeft(t *testing.T) {
+	requests := stubQobuz(t, `{"id":"a1","title":"Some Album","streamable":true,"tracks":{"items":[{"id":1,"title":"Some Track"}]}}`)
+	for _, tc := range []struct {
+		links []string
+		fails bool
+	}{
+		{[]string{"album:a1", "album:a2"}, true},
+		{[]string{"album:a1"}, false},
+	} {
+		*requests = nil
+		env, _ := testEnvironment(t, strings.NewReader(""))
+		path, err := config.HistoryPath()
+		if err != nil {
+			t.Fatal(err)
+		}
+		store, err := history.Open(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := store.Add("album", "a1"); err != nil {
+			t.Fatal(err)
+		}
+		ctx, cancel := context.WithCancel(context.Background())
+		out := &cancelOn{text: "already downloaded", cancel: cancel}
+		env.stdout = out
+		err = env.download(ctx, tc.links)
+		if (err != nil) != tc.fails || len(*requests) != 1 || ctx.Err() == nil {
+			t.Errorf("%q: err = %v after %d requests, want a failure: %v\n%s", tc.links, err, len(*requests), tc.fails, out)
+		}
+		cancel()
 	}
 }
