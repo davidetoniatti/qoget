@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"path/filepath"
 	"slices"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -72,8 +73,12 @@ func TestCatalogueCallsAreRepeatedThroughAPassingFailure(t *testing.T) {
 				server, requests := failingServer(t, path, tc.statuses...)
 				client := qobuz.New(qobuz.Options{APIURL: server.URL, PlayURL: server.URL, RetryWait: time.Millisecond})
 
-				if err := call(context.Background(), client); (err != nil) != tc.wantErr {
+				err := call(context.Background(), client)
+				if (err != nil) != tc.wantErr {
 					t.Errorf("error = %v, want one: %v", err, tc.wantErr)
+				}
+				if err != nil && strings.Count(err.Error(), "qobuz: ") != 1 {
+					t.Errorf("error = %v, want the package named once", err)
 				}
 				if got := requests.Load(); got != tc.want {
 					t.Errorf("requested %d times, want %d", got, tc.want)

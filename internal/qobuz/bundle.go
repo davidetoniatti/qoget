@@ -40,7 +40,7 @@ type bundle struct {
 func fetchBundle(ctx context.Context, client *http.Client, playURL string) (*bundle, error) {
 	login, err := getText(ctx, client, playURL+"/login")
 	if err != nil {
-		return nil, fmt.Errorf("qobuz: fetch login page: %w", err)
+		return nil, err
 	}
 
 	path := bundlePattern.FindStringSubmatch(login)
@@ -50,7 +50,7 @@ func fetchBundle(ctx context.Context, client *http.Client, playURL string) (*bun
 
 	js, err := getText(ctx, client, playURL+path[1])
 	if err != nil {
-		return nil, fmt.Errorf("qobuz: fetch player bundle: %w", err)
+		return nil, err
 	}
 
 	appID := appIDPattern.FindStringSubmatch(js)
@@ -127,13 +127,13 @@ func extractSecrets(js string) ([]string, error) {
 func getText(ctx context.Context, client *http.Client, url string) (string, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
 	if err != nil {
-		return "", err
+		return "", fmt.Errorf("qobuz: build request: %w", err)
 	}
 	req.Header.Set("User-Agent", defaultUserAgent)
 
 	resp, err := client.Do(req)
 	if err != nil {
-		return "", err
+		return "", fmt.Errorf("qobuz: %w", err)
 	}
 	defer func() { _ = resp.Body.Close() }()
 
@@ -145,7 +145,7 @@ func getText(ctx context.Context, client *http.Client, url string) (string, erro
 	// unbounded, not to bound the bundle itself.
 	body, err := io.ReadAll(io.LimitReader(resp.Body, 32<<20))
 	if err != nil {
-		return "", err
+		return "", fmt.Errorf("qobuz: %s: read response: %w", url, err)
 	}
 	return string(body), nil
 }
