@@ -111,8 +111,10 @@ func (env *environment) newFlagSet(name, synopsis string) (*flag.FlagSet, *downl
 		return nil, nil, err
 	}
 	fs := flag.NewFlagSet(name, flag.ContinueOnError)
-	fs.SetOutput(env.stderr)
+	// Parse prints the error it returns, and main prints it too: only the usage is let through.
+	fs.SetOutput(io.Discard)
 	fs.Usage = func() {
+		fs.SetOutput(env.stderr)
 		fmt.Fprintf(env.stderr, "Usage: qoget %s\n\nFlags:\n", synopsis)
 		fs.PrintDefaults()
 		fmt.Fprint(env.stderr, "\nFlags may also follow the arguments. After \"--\" everything is an argument, even if it\nstarts with \"-\".\n")

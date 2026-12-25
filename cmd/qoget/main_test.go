@@ -141,7 +141,7 @@ func TestCommandsTakeFlagsAfterTheArguments(t *testing.T) {
 		"lucky":  (*environment).lucky,
 		"info":   (*environment).info,
 	} {
-		env, _ := testEnvironment(t, strings.NewReader(""))
+		env, out := testEnvironment(t, strings.NewReader(""))
 		// A quality nobody sells stops the command before it asks Qobuz for anything, and
 		// only if the flag was read as one.
 		err := command(env, context.Background(), []string{"track:1", "-q", "nonsense"})
@@ -150,6 +150,12 @@ func TestCommandsTakeFlagsAfterTheArguments(t *testing.T) {
 		}
 		if err := command(env, context.Background(), []string{"track:1", "-h"}); !errors.Is(err, flag.ErrHelp) {
 			t.Errorf("%s: err = %v, want the help", name, err)
+		}
+		// main prints the error, so the command prints the usage alone.
+		out.Reset()
+		err = command(env, context.Background(), []string{"track:1", "-nonsense"})
+		if err == nil || strings.Contains(out.String(), err.Error()) || !strings.Contains(out.String(), "-albums-only") {
+			t.Errorf("%s: err = %v, want it refused with the usage and the error left to main:\n%s", name, err, out)
 		}
 	}
 }
