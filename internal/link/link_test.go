@@ -35,6 +35,9 @@ func TestParse(t *testing.T) {
 		{"https://www.qobuz.com/it-it/interpreter/page/123456", link.Link{Kind: link.Artist, ID: "123456"}},
 		{"https://www.qobuz.com/fr-fr/playlists/some-playlist/3000001", link.Link{Kind: link.Playlist, ID: "3000001"}},
 		{"https://www.qobuz.com/fr-fr/playlists/3000001", link.Link{Kind: link.Playlist, ID: "3000001"}},
+		// Nor is a playlist whose slug is.
+		{"https://www.qobuz.com/us-en/playlists/page/3000001/page/2", link.Link{Kind: link.Playlist, ID: "3000001"}},
+		{"playlist:rock", link.Link{Kind: link.Playlist, ID: "rock"}},
 		{"album:abcdefghijklm", link.Link{Kind: link.Album, ID: "abcdefghijklm"}},
 		{"track:200000001", link.Link{Kind: link.Track, ID: "200000001"}},
 	} {
@@ -56,6 +59,10 @@ func TestParseRefusesWhatItCannotUse(t *testing.T) {
 		"https://www.qobuz.com/it-it/album",
 		"https://www.qobuz.com/it-it/magazine/some-article/123",
 		"genre:rock",
+		"https://www.qobuz.com/us-en/playlists/page/2",
+		"https://www.qobuz.com/us-en/playlists/rock",
+		"https://www.qobuz.com/us-en/playlists/rock/page/2",
+		"https://open.qobuz.com/playlist/3000001x",
 		"https://open.spotify.com/album/abc",
 	} {
 		if _, err := link.Parse(in); err == nil {

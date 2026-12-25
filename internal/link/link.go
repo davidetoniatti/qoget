@@ -80,13 +80,21 @@ func Parse(raw string) (Link, error) {
 	}
 
 	// The store appends /page/N to long listings. With fewer than four parts "page" is the
-	// slug and the number after it the id.
+	// slug and the number after it the id, except under playlists, which have a listing of
+	// their own.
 	if n := len(parts); n >= 4 && parts[n-2] == "page" {
 		parts = parts[:n-2]
+	} else if n == 3 && kind == Playlist && parts[1] == "page" {
+		return Link{}, fmt.Errorf("link: %s names nothing to download", raw)
 	}
 
 	// The id is the last segment; the store puts a slug before it, the player does not.
-	return withID(raw, kind, parts[len(parts)-1])
+	id := parts[len(parts)-1]
+	// The store's playlist pages without an id are listings (/playlists/rock).
+	if kind == Playlist && strings.Trim(id, "0123456789") != "" {
+		return Link{}, fmt.Errorf("link: %q is not an id", id)
+	}
+	return withID(raw, kind, id)
 }
 
 func withID(raw string, kind Kind, id string) (Link, error) {
