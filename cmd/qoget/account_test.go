@@ -68,6 +68,25 @@ func TestSavingLeavesTheEnvironmentOut(t *testing.T) {
 	}
 }
 
+// A token that is only in the environment is not in the file, so none is kept.
+func TestConfigResetSaysWhetherATokenWasKept(t *testing.T) {
+	for token, want := range map[string]bool{"FILETOKEN": true, "": false} {
+		env, out := testEnvironment(t, strings.NewReader(""))
+		t.Setenv("QOGET_AUTH_TOKEN", "ENVTOKEN")
+		cfg := config.Default()
+		cfg.AuthToken = token
+		if err := config.Save(env.configPath, cfg); err != nil {
+			t.Fatal(err)
+		}
+		if err := env.configure([]string{"reset"}); err != nil {
+			t.Fatal(err)
+		}
+		if got := strings.Contains(out.String(), "token kept"); got != want {
+			t.Errorf("with the token %q in the file, reset says %q", token, out)
+		}
+	}
+}
+
 // Without a token Qobuz refuses everything, so the user is told to sign in before it is asked.
 func TestCommandsNeedAToken(t *testing.T) {
 	requests := stubQobuz(t, `{}`)

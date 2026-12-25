@@ -216,7 +216,11 @@ func (env *environment) configure(args []string) error {
 		if err := config.Save(env.configPath, fresh); err != nil {
 			return err
 		}
-		fmt.Fprintf(env.stdout, "defaults written to %s (token kept)\n", env.configPath)
+		kept := ""
+		if fresh.AuthToken != "" {
+			kept = " (token kept)"
+		}
+		fmt.Fprintf(env.stdout, "defaults written to %s%s\n", env.configPath, kept)
 		return nil
 	}
 	fmt.Fprint(env.stderr, help)
