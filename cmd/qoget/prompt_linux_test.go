@@ -71,3 +71,48 @@ func TestInterruptedLoginRestoresTheEcho(t *testing.T) {
 		t.Error("the terminal was left without echo")
 	}
 }
+
+// lateInterrupt is a context interrupted at the moment a command starts to wait on it.
+type lateInterrupt struct {
+	context.Context
+	interrupt context.CancelCauseFunc
+}
+
+func (c lateInterrupt) Done() <-chan struct{} {
+	c.interrupt(errInterrupted)
+	return c.Context.Done()
+}
+
+// The echo must survive an interrupt that comes before the read has turned it off, too.
+func TestInterruptAtThePromptLeavesTheEcho(t *testing.T) {
+	for name, late := range map[string]bool{"before the read": false, "as the read starts": true} {
+		t.Run(name, func(t *testing.T) {
+			for range 5 {
+				terminal := openTerminal(t)
+				before, err := term.GetState(int(terminal.Fd()))
+				if err != nil {
+					t.Fatal(err)
+				}
+				env, _ := testEnvironment(t, terminal)
+				ctx, cancel := context.WithCancelCause(context.Background())
+				if late {
+					ctx = lateInterrupt{ctx, cancel}
+				} else {
+					cancel(errInterrupted)
+				}
+				if err := env.login(ctx, nil); !errors.Is(err, errInterrupted) {
+					t.Fatalf("err = %v, want the interruption", err)
+				}
+				// A read left behind has this long to turn the echo off.
+				time.Sleep(5 * time.Millisecond)
+				after, err := term.GetState(int(terminal.Fd()))
+				if err != nil {
+					t.Fatal(err)
+				}
+				if !reflect.DeepEqual(after, before) {
+					t.Fatal("the terminal was left without echo")
+				}
+			}
+		})
+	}
+}

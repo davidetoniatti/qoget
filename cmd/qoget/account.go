@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"os"
 	"strings"
+	"time"
 
 	"golang.org/x/term"
 
@@ -100,10 +101,22 @@ func (env *environment) readSecret(ctx context.Context) (string, error) {
 		return string(data), err
 	})
 	if ctx.Err() != nil {
-		// ReadPassword is still waiting, with the echo off.
+		// ReadPassword is still waiting, with the echo off, or is about to turn it off: a
+		// Restore before that would be undone.
+		awaitChange(fd, state)
 		_ = term.Restore(fd, state)
 	}
 	return token, err
+}
+
+// awaitChange waits for the terminal to leave state. It gives up soon, since no change comes
+// if the read never started or is already over, or if the echo was off to begin with.
+func awaitChange(fd int, state *term.State) {
+	for deadline := time.Now().Add(200 * time.Millisecond); time.Now().Before(deadline); time.Sleep(time.Millisecond) {
+		if now, err := term.GetState(fd); err != nil || *now != *state {
+			return
+		}
+	}
 }
 
 // readLine reads one line; the last one may lack its newline.
@@ -119,17 +132,19 @@ func (env *environment) readLine(ctx context.Context) (string, error) {
 
 // await runs a read that knows nothing of ctx and gives up on it when ctx ends. The read
 // itself cannot be cancelled: it stays behind until the process exits, so an interrupted
-// command must not read stdin again.
+// command must not read stdin again. It is not started if ctx has ended already.
 func (env *environment) await(ctx context.Context, read func() (string, error)) (string, error) {
 	type answer struct {
 		text string
 		err  error
 	}
 	answers := make(chan answer, 1)
-	go func() {
-		text, err := read()
-		answers <- answer{text, err}
-	}()
+	if ctx.Err() == nil {
+		go func() {
+			text, err := read()
+			answers <- answer{text, err}
+		}()
+	}
 	var got answer
 	select {
 	case got = <-answers:
