@@ -344,3 +344,39 @@ func TestFileURLStopsWithItsCaller(t *testing.T) {
 type roundTripper func(*http.Request) (*http.Response, error)
 
 func (f roundTripper) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
+
+// An album is not fetched again for the cover it lacks, so a passing failure must not lose it.
+func TestSaveImageRepeatsAPassingFailure(t *testing.T) {
+	const larger, published = "/1_max.jpg", "/1_600.jpg"
+	for _, tc := range []struct {
+		name     string
+		failures map[string][]int // answered in turn, then the path is served
+		want     []string
+	}{
+		{"on the size asked for", map[string][]int{larger: {503, 503}}, []string{larger, larger, larger}},
+		{"on the published one", map[string][]int{larger: {404}, published: {429}}, []string{larger, published, published}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var requested []string
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				requested = append(requested, r.URL.Path)
+				if left := tc.failures[r.URL.Path]; len(left) > 0 {
+					tc.failures[r.URL.Path] = left[1:]
+					w.WriteHeader(left[0])
+					return
+				}
+				_, _ = w.Write([]byte(r.URL.Path))
+			}))
+			t.Cleanup(server.Close)
+			client := qobuz.New(qobuz.Options{RetryWait: time.Millisecond})
+
+			path := filepath.Join(t.TempDir(), "cover.jpg")
+			if err := client.SaveImage(context.Background(), server.URL+published, qobuz.CoverMax, path); err != nil {
+				t.Errorf("SaveImage: %v", err)
+			}
+			if !slices.Equal(requested, tc.want) {
+				t.Errorf("requested %v, want %v", requested, tc.want)
+			}
+		})
+	}
+}

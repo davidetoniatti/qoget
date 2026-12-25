@@ -113,7 +113,7 @@ type Options struct {
 	StreamTimeout time.Duration
 	StallTimeout  time.Duration
 
-	// Attempts is how many times one file is fetched, or one catalogue call made, before
+	// Attempts is how many times one file or cover is fetched, or one catalogue call made, before
 	// giving up, and RetryWait the wait after the first failure; each later wait doubles.
 	Attempts  int
 	RetryWait time.Duration
@@ -470,16 +470,20 @@ func ParseCoverSize(s string) (CoverSize, error) {
 //
 // The API publishes a 600px cover but serves larger ones under undocumented names; the one
 // asked for is tried first, falling back to the published URL, so relying on the
-// undocumented convention never leaves us worse off than not knowing about it.
+// undocumented convention never leaves us worse off than not knowing about it. Each is
+// repeated through a passing failure, like a track.
 func (c *Client) SaveImage(ctx context.Context, url string, size CoverSize, path string) error {
+	save := func(url string) error {
+		return c.retry(ctx, func() error { return c.Download(ctx, url, path, nil) })
+	}
 	if size != CoverLarge {
 		if larger := strings.Replace(url, "_600.jpg", "_"+string(size)+".jpg", 1); larger != url {
-			if err := c.Download(ctx, larger, path, nil); err == nil {
+			if err := save(larger); err == nil {
 				return nil
 			}
 		}
 	}
-	return c.Download(ctx, url, path, nil)
+	return save(url)
 }
 
 // Download writes what url serves to path, through a temporary name beside it.
