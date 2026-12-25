@@ -4,6 +4,7 @@ package qobuztest
 
 import (
 	"crypto/md5"
+	"embed"
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
@@ -11,9 +12,6 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
-	"os"
-	"path/filepath"
-	"runtime"
 	"strconv"
 	"strings"
 	"sync"
@@ -25,6 +23,9 @@ import (
 
 	"github.com/davidetoniatti/qoget/internal/qobuz"
 )
+
+//go:embed testdata
+var testdata embed.FS
 
 // Track is one track of a stubbed album.
 type Track struct {
@@ -391,8 +392,7 @@ func LargeCoverBytes() []byte {
 
 // FixtureBytes is what the stub serves for a stream or an image.
 func FixtureBytes(name string) []byte {
-	_, file, _, _ := runtime.Caller(0)
-	data, err := os.ReadFile(filepath.Join(filepath.Dir(file), "testdata", name))
+	data, err := testdata.ReadFile("testdata/" + name)
 	if err != nil {
 		panic("qobuztest: fixture is missing: " + err.Error())
 	}
