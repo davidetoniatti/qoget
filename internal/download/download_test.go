@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -272,6 +273,51 @@ func TestOneFailingTrackDoesNotAbandonTheAlbum(t *testing.T) {
 	}
 	if !strings.Contains(h.out.String(), "failed") {
 		t.Errorf("output should say what failed:\n%s", h.out.String())
+	}
+}
+
+// A file that could not be tagged is not a finished track: left on disk, the next run would
+// take it for one and record the album as complete.
+func TestATrackThatCannotBeTaggedIsNotKept(t *testing.T) {
+	stub := qobuztest.New(firstAlbum())
+	var broken atomic.Bool
+	broken.Store(true)
+	stub.File = func(query url.Values) (int, map[string]any) {
+		stream := stub.BaseURL + "/stream/" + query.Get("track_id") + ".flac"
+		if broken.Load() && query.Get("track_id") == "900000001" {
+			stream = stub.BaseURL + "/image/not-a-flac_600.jpg"
+		}
+		return 200, map[string]any{"url": stream, "format_id": 7, "bit_depth": 24, "sampling_rate": 96}
+	}
+	h := start(t, stub, qobuz.Options{})
+	store, err := history.Open(filepath.Join(t.TempDir(), "h.txt"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	d := h.downloader(t, func(o *download.Options) { o.History = store })
+
+	result, err := d.AlbumByID(context.Background(), "abc123def456g")
+	if err == nil {
+		t.Fatal("a track that cannot be tagged should be reported")
+	}
+	if result.Downloaded != 1 || result.Failed != 1 {
+		t.Errorf("first run = %+v, want 1 downloaded and 1 failed", result)
+	}
+	path := filepath.Join(result.Dir, "01. Opening Track.flac")
+	if _, err := os.Stat(path); !os.IsNotExist(err) {
+		t.Errorf("the untagged file is still on disk (stat: %v)", err)
+	}
+
+	broken.Store(false)
+	result, err = d.AlbumByID(context.Background(), "abc123def456g")
+	if err != nil || result.Downloaded != 1 || result.Skipped != 1 {
+		t.Fatalf("second run = %+v, %v; want the failed track downloaded", result, err)
+	}
+	if title := comments(t, path)["TITLE"]; title != "Opening Track" {
+		t.Errorf("TITLE = %q after the second run", title)
+	}
+	if !store.Has("album", "abc123def456g") {
+		t.Error("the album is complete after the second run")
 	}
 }
 

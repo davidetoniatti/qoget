@@ -392,8 +392,9 @@ func (d *Downloader) fetchTrack(ctx context.Context, track *qobuz.Track, album *
 		tags.Cover = cover
 	}
 	if err := tag.Write(path, tags); err != nil {
-		progress.done("downloaded, but not tagged: " + err.Error())
-		return Result{Downloaded: 1}, err
+		progress.done("failed: not tagged: " + err.Error())
+		// Left in place, it would pass for a finished track on the next run.
+		return Result{Failed: 1}, errors.Join(err, os.Remove(path))
 	}
 	progress.done(describe(file))
 	return Result{Downloaded: 1}, nil
