@@ -25,6 +25,12 @@ func (e *statusError) Error() string {
 	return fmt.Sprintf("qobuz: %s returned %d: %s", e.path, e.code, e.message)
 }
 
+// isAPIServerError reports whether an API call, rather than a stream, was answered with a 5xx.
+func isAPIServerError(err error) bool {
+	var status *statusError
+	return errors.As(err, &status) && status.path != "" && status.code >= http.StatusInternalServerError
+}
+
 // worthRepeating reports whether a failed attempt at one file is worth making again.
 //
 // Stated by what may not be repeated: an answer Qobuz has given and a failure writing the

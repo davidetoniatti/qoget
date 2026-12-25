@@ -141,7 +141,9 @@ argument, so a search term starting with `-` goes there (`qoget search artist na
 | `-i` | | (`dl` only) File of URLs, one per line |
 
 Without `-no-fallback` the requested quality is a ceiling: Qobuz serves what the master has, and
-the folder is named for what was delivered. FLAC never falls back to MP3.
+the folder is named for what the album offers. A track Qobuz does not serve in that quality, or
+keeps answering with a server error, is taken in the next lower one; its output line names the
+quality delivered. FLAC never falls back to MP3.
 
 ## Configuration
 

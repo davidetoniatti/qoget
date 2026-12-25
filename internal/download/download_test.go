@@ -300,6 +300,32 @@ func TestATrackIsFetchedAgainAfterAServerError(t *testing.T) {
 	}
 }
 
+// The folder is named before anything transfers, so a track that arrives in less than the
+// folder says has to say so itself.
+func TestALoweredQualityIsShown(t *testing.T) {
+	album := firstAlbum()
+	album.MaxSampleRate = 192
+	stub := qobuztest.New(album)
+	stub.File = func(query url.Values) (int, map[string]any) {
+		if query.Get("format_id") == "27" {
+			return 500, map[string]any{"message": "internal error"}
+		}
+		return 200, map[string]any{
+			"url": stub.BaseURL + "/stream/" + query.Get("track_id") + ".flac", "format_id": 7,
+			"bit_depth": 24, "sampling_rate": 96,
+		}
+	}
+	h := start(t, stub, qobuz.Options{})
+
+	result, err := h.downloader(t, nil).AlbumByID(context.Background(), album.ID)
+	if err != nil || result.Downloaded != 2 {
+		t.Fatalf("result = %+v, %v; want both tracks one quality lower", result, err)
+	}
+	if !strings.Contains(h.out.String(), "01. Opening Track.flac  flac-24-96 24-bit/96kHz\n") {
+		t.Errorf("output should name the quality delivered:\n%s", h.out.String())
+	}
+}
+
 // NoCover is about what this run writes: a cover.jpg already in the folder is somebody's, so
 // it is neither removed nor embedded in place of the album's own.
 func TestNoCoverLeavesAnExistingCoverAlone(t *testing.T) {

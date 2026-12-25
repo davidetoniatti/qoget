@@ -201,6 +201,47 @@ func TestFetchKeepsTheQualityThroughAPassingFailure(t *testing.T) {
 	}
 }
 
+// A server that fails on every attempt at one quality may still serve the next one down. A
+// refusal to take more requests, a 429, says nothing about the quality.
+func TestFetchLowersTheQualityOnlyWhenEveryAttemptFails(t *testing.T) {
+	for _, tc := range []struct {
+		name       string
+		noFallback bool
+		statuses   []int // answered in turn, then every request succeeds
+		want       []int
+		wantErr    bool
+	}{
+		{"every attempt", false, []int{500, 500, 500}, []int{27, 27, 27, 7}, false},
+		{"a passing failure one quality down", false, []int{500, 500, 500, 503}, []int{27, 27, 27, 7, 7}, false},
+		{"all but the last attempt", false, []int{500, 500}, []int{27, 27, 27}, false},
+		{"no fallback", true, []int{500, 500, 500}, []int{27, 27, 27}, true},
+		{"too many requests", false, []int{429, 500, 429}, []int{27, 27, 27}, true},
+		{"every quality", false, slices.Repeat([]int{500}, 9), []int{27, 27, 27, 7, 7, 7, 6, 6, 6}, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			server, formats := fileURLServer(t, func(attempt int, w http.ResponseWriter, _ url.Values) bool {
+				return attempt <= len(tc.statuses) && refuse(w, tc.statuses[attempt-1])
+			})
+			client := qobuz.New(qobuz.Options{
+				APIURL: server.URL, AuthToken: "token", AppID: "798273057", Secrets: []string{"s"},
+				NoFallback: tc.noFallback, RetryWait: time.Millisecond,
+			})
+
+			path := filepath.Join(t.TempDir(), "01 - First Song.flac")
+			file, err := client.Fetch(context.Background(), "10000001", qobuz.FormatHiRes, path, nil)
+			if (err != nil) != tc.wantErr {
+				t.Errorf("Fetch error = %v, want one: %v", err, tc.wantErr)
+			}
+			if err == nil && int(file.Format) != tc.want[len(tc.want)-1] {
+				t.Errorf("format = %s, want the last one requested of %v", file.Format, tc.want)
+			}
+			if got := formats(); !slices.Equal(got, tc.want) {
+				t.Errorf("formats requested = %v, want %v", got, tc.want)
+			}
+		})
+	}
+}
+
 // The other half of the rule: an answer about the quality does lower it.
 func TestFileURLFallsBackWhenTheQualityIsNotAvailable(t *testing.T) {
 	server, formats := fileURLServer(t, func(_ int, w http.ResponseWriter, query url.Values) bool {

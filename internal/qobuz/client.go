@@ -301,7 +301,7 @@ type File struct {
 // already been named by the time this runs, and the name carries the extension.
 //
 // A failure that says nothing about either, such as a timeout or a 503, is returned as it is:
-// Fetch repeats it at the quality asked for.
+// Fetch repeats it at the quality asked for before settling for less.
 func (c *Client) FileURL(ctx context.Context, trackID string, preferred Format) (*File, error) {
 	if strings.TrimSpace(trackID) == "" {
 		return nil, errors.New("qobuz: empty track id")
