@@ -37,7 +37,7 @@ type Options struct {
 	FolderFormat string
 	TrackFormat  string
 
-	// EmbedArt puts the cover into every track's tags; NoCover leaves no cover.jpg beside
+	// EmbedArt puts the cover into every track's tags; NoCover saves no cover.jpg beside
 	// them. CoverSize is which rendition is fetched.
 	EmbedArt  bool
 	NoCover   bool
@@ -133,7 +133,7 @@ func (d *Downloader) Album(ctx context.Context, album *qobuz.Album) (Result, err
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return Result{}, fmt.Errorf("download: %w", err)
 	}
-	cover := d.cover(ctx, album, dir)
+	cover := d.cover(ctx, album, dir, !d.opts.NoCover)
 
 	result := Result{Dir: dir}
 	var failures []error
@@ -160,9 +160,6 @@ func (d *Downloader) Album(ctx context.Context, album *qobuz.Album) (Result, err
 		}
 	}
 
-	if d.opts.NoCover {
-		_ = os.Remove(filepath.Join(dir, CoverName))
-	}
 	if d.opts.AlbumM3U && len(names) > 0 {
 		if err := writeM3U(filepath.Join(dir, filepath.Base(dir)+".m3u"), names); err != nil {
 			failures = append(failures, err)
@@ -201,14 +198,11 @@ func (d *Downloader) Track(ctx context.Context, track *qobuz.Track) (Result, err
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return Result{}, fmt.Errorf("download: %w", err)
 	}
-	cover := d.cover(ctx, album, dir)
+	cover := d.cover(ctx, album, dir, !d.opts.NoCover)
 
 	rel := d.trackPath(album, track, format, album.TrackCount, naming.Variables{})
 	result, err := d.fetchTrack(ctx, track, album, format, filepath.Join(dir, rel), cover, "", tagsFor(album, track, album.TrackCount))
 	result.Dir = dir
-	if d.opts.NoCover {
-		_ = os.Remove(filepath.Join(dir, CoverName))
-	}
 	if err == nil && result.Failed == 0 {
 		if err := d.opts.History.Add("track", track.ID); err != nil {
 			return result, err
@@ -268,10 +262,8 @@ func (d *Downloader) Playlist(ctx context.Context, playlist *qobuz.Playlist) (Re
 		rel = filepath.Base(rel)
 		names = append(names, rel)
 
-		var cover []byte
-		if d.opts.EmbedArt && album.Image != "" {
-			cover = d.coverBytes(ctx, album, dir)
-		}
+		// Never kept: the folder holds tracks from many albums and has no cover of its own.
+		cover := d.cover(ctx, album, dir, false)
 		outcome, err := d.fetchTrack(ctx, track, album, format, filepath.Join(dir, rel), cover,
 			fmt.Sprintf("[%d/%d]", i+1, len(playlist.Tracks)), tagsFor(album, track, album.TrackCount))
 		result.add(outcome)
@@ -407,35 +399,28 @@ func describe(file *qobuz.File) string {
 	return file.Format.String()
 }
 
-// cover fetches the album's artwork into dir and returns its bytes when they are wanted for
+// cover fetches the album's artwork and returns its bytes when they are wanted for
 // embedding. Artwork is not worth failing a download for.
-func (d *Downloader) cover(ctx context.Context, album *qobuz.Album, dir string) []byte {
-	if album.Image == "" {
+//
+// keep stores it in dir as cover.jpg, or uses the one already there. Otherwise it passes
+// through a temporary file, and a cover.jpg in dir is neither read nor touched: it is not
+// this run's.
+func (d *Downloader) cover(ctx context.Context, album *qobuz.Album, dir string, keep bool) []byte {
+	if album.Image == "" || (!keep && !d.opts.EmbedArt) {
 		return nil
 	}
 	path := filepath.Join(dir, CoverName)
-	if _, err := os.Stat(path); err != nil {
+	if !keep {
+		path = filepath.Join(dir, ".cover-"+naming.Sanitize(album.ID)+".jpg")
+		defer func() { _ = os.Remove(path) }()
+	}
+	if _, err := os.Stat(path); !keep || err != nil {
 		if err := d.opts.Client.SaveImage(ctx, album.Image, d.opts.CoverSize, path); err != nil {
 			d.printf("  cover: %v\n", err)
 			return nil
 		}
 	}
 	if !d.opts.EmbedArt {
-		return nil
-	}
-	data, err := os.ReadFile(path)
-	if err != nil {
-		return nil
-	}
-	return data
-}
-
-// coverBytes fetches an album's artwork for embedding only, through a temporary file that
-// does not stay: a playlist folder holds tracks from many albums and no cover of its own.
-func (d *Downloader) coverBytes(ctx context.Context, album *qobuz.Album, dir string) []byte {
-	path := filepath.Join(dir, ".cover-"+naming.Sanitize(album.ID)+".jpg")
-	defer func() { _ = os.Remove(path) }()
-	if err := d.opts.Client.SaveImage(ctx, album.Image, d.opts.CoverSize, path); err != nil {
 		return nil
 	}
 	data, err := os.ReadFile(path)

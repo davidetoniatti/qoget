@@ -334,6 +334,80 @@ func TestATrackIsFetchedAgainAfterAServerError(t *testing.T) {
 	}
 }
 
+// NoCover is about what this run writes: a cover.jpg already in the folder is somebody's, so
+// it is neither removed nor embedded in place of the album's own.
+func TestNoCoverLeavesAnExistingCoverAlone(t *testing.T) {
+	const image = "/image/abc123def456g_max.jpg"
+	for _, tc := range []struct {
+		name     string
+		embed    bool
+		requests int
+		fetch    func(*download.Downloader) (download.Result, error)
+	}{
+		{"album", false, 0, func(d *download.Downloader) (download.Result, error) {
+			return d.AlbumByID(context.Background(), "abc123def456g")
+		}},
+		{"album, embedded", true, 1, func(d *download.Downloader) (download.Result, error) {
+			return d.AlbumByID(context.Background(), "abc123def456g")
+		}},
+		{"track", false, 0, func(d *download.Downloader) (download.Result, error) {
+			return d.TrackByID(context.Background(), "900000001")
+		}},
+		{"track, embedded", true, 1, func(d *download.Downloader) (download.Result, error) {
+			return d.TrackByID(context.Background(), "900000001")
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			h := start(t, qobuztest.New(firstAlbum()), qobuz.Options{})
+			dir := filepath.Join(h.dir, "Some Band - First Album (2023) [24B-96kHz]")
+			if err := os.MkdirAll(dir, 0o755); err != nil {
+				t.Fatal(err)
+			}
+			own := filepath.Join(dir, "cover.jpg")
+			if err := os.WriteFile(own, []byte("my own scan"), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			d := h.downloader(t, func(o *download.Options) { o.NoCover = true; o.EmbedArt = tc.embed })
+
+			if _, err := tc.fetch(d); err != nil {
+				t.Fatal(err)
+			}
+			if data, err := os.ReadFile(own); err != nil || string(data) != "my own scan" {
+				t.Errorf("cover.jpg = %q, %v; want it untouched", data, err)
+			}
+			if got := h.stub.Count(image); got != tc.requests {
+				t.Errorf("the cover was fetched %d times, want %d", got, tc.requests)
+			}
+			if got := hasPicture(t, filepath.Join(dir, "01. Opening Track.flac")); got != tc.embed {
+				t.Errorf("embedded cover = %v, want %v", got, tc.embed)
+			}
+			if left, _ := filepath.Glob(filepath.Join(dir, ".cover-*")); len(left) != 0 {
+				t.Errorf("temporary covers left behind: %v", left)
+			}
+		})
+	}
+}
+
+func TestAPlaylistSaysWhenACoverIsMissing(t *testing.T) {
+	stub := qobuztest.New(firstAlbum())
+	stub.Playlists["77"] = qobuztest.Playlist{ID: "77", Name: "Mix", Tracks: [][2]string{{"abc123def456g", "900000001"}}}
+	h := start(t, stub, qobuz.Options{})
+	playlist, err := h.client.Playlist(context.Background(), "77")
+	if err != nil {
+		t.Fatal(err)
+	}
+	playlist.Tracks[0].Album.Image = stub.BaseURL + "/no-such-image.jpg"
+	d := h.downloader(t, func(o *download.Options) { o.EmbedArt = true })
+
+	result, err := d.Playlist(context.Background(), playlist)
+	if err != nil || result.Downloaded != 1 {
+		t.Fatalf("Playlist = %+v, %v; artwork is not worth failing for", result, err)
+	}
+	if !strings.Contains(h.out.String(), "cover: ") {
+		t.Errorf("output should say the cover is missing:\n%s", h.out.String())
+	}
+}
+
 func TestSingleTrackGoesIntoItsAlbumFolder(t *testing.T) {
 	h := start(t, qobuztest.New(firstAlbum()), qobuz.Options{})
 	d := h.downloader(t, nil)
