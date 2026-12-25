@@ -528,6 +528,77 @@ func TestDifferentTracksUnderOneNameAreACollision(t *testing.T) {
 	}
 }
 
+// The next run remembers nothing of the names this one gave, so it has only the file to tell
+// that the album it skips is not the one it is about to record as complete.
+func TestAnotherEditionsFileIsNotTakenForThisOne(t *testing.T) {
+	const reissueID = "reissue"
+	reissue := firstAlbum()
+	reissue.ID, reissue.UPC = reissueID, "0000000000003"
+	reissue.Tracks = []qobuztest.Track{{ID: 900000011, Title: "Opening Track", Seconds: 300, Position: 1, Medium: 1}}
+
+	for _, quality := range []qobuz.Format{qobuz.FormatHiRes, qobuz.FormatMP3} {
+		t.Run(quality.String(), func(t *testing.T) {
+			h := start(t, qobuztest.New(firstAlbum(), reissue), qobuz.Options{})
+			store, err := history.Open(filepath.Join(t.TempDir(), "h.txt"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			run := func(id string) (download.Result, error) {
+				d := h.downloader(t, func(o *download.Options) { o.History = store; o.Quality = quality })
+				return d.AlbumByID(context.Background(), id)
+			}
+			first, err := run("abc123def456g")
+			if err != nil {
+				t.Fatal(err)
+			}
+			path := filepath.Join(first.Dir, "01. Opening Track."+quality.Extension())
+			before, err := os.ReadFile(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			result, err := run(reissueID)
+			if err == nil || !strings.Contains(err.Error(), "{id}") || result.Failed != 1 || result.Skipped != 0 {
+				t.Errorf("reissue = %+v, %v; want its track failed for the name", result, err)
+			}
+			if store.Has("album", reissueID) {
+				t.Error("an album that was not downloaded is in the history")
+			}
+			if after, err := os.ReadFile(path); err != nil || !bytes.Equal(after, before) {
+				t.Errorf("the first album's file was changed (%v)", err)
+			}
+		})
+	}
+}
+
+// A file that does not say what it is may have been put there on purpose.
+func TestAFileWithoutIdentifiersIsLeftAlone(t *testing.T) {
+	for name, content := range map[string][]byte{
+		"untagged":   qobuztest.FixtureBytes("blank.flac"),
+		"unreadable": []byte("my own rip"),
+	} {
+		t.Run(name, func(t *testing.T) {
+			h := start(t, qobuztest.New(firstAlbum()), qobuz.Options{})
+			dir := filepath.Join(h.dir, "Some Band - First Album (2023) [24B-96kHz]")
+			if err := os.MkdirAll(dir, 0o755); err != nil {
+				t.Fatal(err)
+			}
+			path := filepath.Join(dir, "01. Opening Track.flac")
+			if err := os.WriteFile(path, content, 0o644); err != nil {
+				t.Fatal(err)
+			}
+
+			result, err := h.downloader(t, nil).AlbumByID(context.Background(), "abc123def456g")
+			if err != nil || result.Skipped != 1 || result.Downloaded != 1 {
+				t.Errorf("result = %+v, %v; want the file skipped", result, err)
+			}
+			if after, _ := os.ReadFile(path); !bytes.Equal(after, content) {
+				t.Error("the file was changed")
+			}
+		})
+	}
+}
+
 func TestACollisionInsideAnAlbumIsListedOnce(t *testing.T) {
 	album := firstAlbum()
 	album.Tracks[1].Title = album.Tracks[0].Title

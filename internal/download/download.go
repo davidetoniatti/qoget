@@ -373,17 +373,21 @@ func IsAlbum(album *qobuz.Album, artist string) bool {
 }
 
 // fetchTrack writes one track, tags it, and reports what happened on Out. A file already
-// there is left alone: it was either downloaded before or put there on purpose. Unless this
-// run gave it to another track, in which case this one has nowhere to go.
+// there is left alone: it was either downloaded before or put there on purpose. Unless it is
+// another track's, given the name by this run or tagged as one by an earlier run, in which
+// case this one has nowhere to go.
 func (d *Downloader) fetchTrack(ctx context.Context, track *qobuz.Track, format qobuz.Format,
 	path string, cover []byte, label string, tags *tag.Tags) (Result, error) {
 	name := filepath.Base(path)
-	if id, taken := d.given[path]; taken && id != track.ID {
+	info, err := os.Stat(path)
+	exists := err == nil && info.Size() > 0
+	id, given := d.given[path]
+	if given && id != track.ID || !given && exists && isAnotherTrack(path, tags) {
 		d.printf("  %s %s: failed: %v\n", label, name, errNameTaken)
 		return Result{Failed: 1}, errNameTaken
 	}
 	d.given[path] = track.ID
-	if info, err := os.Stat(path); err == nil && info.Size() > 0 {
+	if exists {
 		d.printf("  %s %s: already on disk\n", label, name)
 		return Result{Skipped: 1}, nil
 	}
@@ -403,6 +407,14 @@ func (d *Downloader) fetchTrack(ctx context.Context, track *qobuz.Track, format 
 	}
 	progress.done(describe(file))
 	return Result{Downloaded: 1}, nil
+}
+
+// isAnotherTrack reports whether the file at path is tagged as a different track from the one
+// tags describes. A file that does not say, or cannot be read, is not known to be one.
+func isAnotherTrack(path string, tags *tag.Tags) bool {
+	isrc, upc, err := tag.Identifiers(path)
+	differ := func(a, b string) bool { return a != "" && b != "" && a != b }
+	return err == nil && (differ(isrc, tags.ISRC) || differ(upc, tags.UPC))
 }
 
 func describe(file *qobuz.File) string {

@@ -196,7 +196,8 @@ are one flat folder with tracks numbered in playlist order.
 `~/.config/qoget/downloaded.txt`, one `kind:id` per line. Completed albums and tracks are
 recorded and skipped on later runs; an album is recorded as an album, not track by track, and
 one with a failed track is not recorded, so a rerun completes it. Playlists neither read nor
-update the history. A file already present at its destination path is not downloaded again.
+update the history. A file already present at its destination path is not downloaded again;
+if its ISRC or barcode is another track's, the download fails instead of passing for that file.
 
 ```sh
 qoget history           # list
