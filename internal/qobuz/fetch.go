@@ -29,7 +29,7 @@ func (c *Client) Fetch(ctx context.Context, trackID string, format Format, path 
 
 		var file *File
 		if file, err = c.FileURL(ctx, trackID, format); err == nil {
-			_, err = c.Download(ctx, file, path, progress)
+			err = c.Download(ctx, file.URL, path, progress)
 		}
 		if err == nil {
 			return file, nil

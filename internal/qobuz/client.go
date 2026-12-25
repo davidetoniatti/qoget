@@ -429,14 +429,6 @@ func (c *Client) open(ctx context.Context, url string) (io.ReadCloser, int64, er
 // Progress is told how much of a file has arrived. total is -1 when the server did not say.
 type Progress func(written, total int64)
 
-// Download writes a resolved file to path, through a temporary name beside it.
-//
-// A transfer that dies half way must not leave something there that looks finished: the
-// rename is what makes the file appear whole or not at all. progress may be nil.
-func (c *Client) Download(ctx context.Context, file *File, path string, progress Progress) (int64, error) {
-	return c.fetch(ctx, file.URL, path, progress)
-}
-
 // CoverSize is which rendition of an album's artwork to fetch.
 type CoverSize string
 
@@ -471,37 +463,40 @@ func ParseCoverSize(s string) (CoverSize, error) {
 func (c *Client) SaveImage(ctx context.Context, url string, size CoverSize, path string) error {
 	if size != CoverLarge {
 		if larger := strings.Replace(url, "_600.jpg", "_"+string(size)+".jpg", 1); larger != url {
-			if _, err := c.fetch(ctx, larger, path, nil); err == nil {
+			if err := c.Download(ctx, larger, path, nil); err == nil {
 				return nil
 			}
 		}
 	}
-	_, err := c.fetch(ctx, url, path, nil)
-	return err
+	return c.Download(ctx, url, path, nil)
 }
 
-func (c *Client) fetch(ctx context.Context, url, path string, progress Progress) (int64, error) {
+// Download writes what url serves to path, through a temporary name beside it.
+//
+// A transfer that dies half way must not leave something there that looks finished: the
+// rename is what makes the file appear whole or not at all. progress may be nil.
+func (c *Client) Download(ctx context.Context, url, path string, progress Progress) error {
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-		return 0, fmt.Errorf("qobuz: create %s: %w", filepath.Dir(path), err)
+		return fmt.Errorf("qobuz: create %s: %w", filepath.Dir(path), err)
 	}
 
 	stream, total, err := c.open(ctx, url)
 	if err != nil {
-		return 0, err
+		return err
 	}
 	defer func() { _ = stream.Close() }()
 
 	temporary := path + ".part"
 	out, err := os.Create(temporary)
 	if err != nil {
-		return 0, fmt.Errorf("qobuz: create %s: %w", temporary, err)
+		return fmt.Errorf("qobuz: create %s: %w", temporary, err)
 	}
 
 	var dst io.Writer = out
 	if progress != nil {
 		dst = &progressWriter{w: out, total: total, report: progress}
 	}
-	written, err := io.Copy(dst, stream)
+	_, err = io.Copy(dst, stream)
 	if closeErr := out.Close(); err == nil {
 		err = closeErr
 	}
@@ -510,9 +505,9 @@ func (c *Client) fetch(ctx context.Context, url, path string, progress Progress)
 	}
 	if err != nil {
 		_ = os.Remove(temporary)
-		return written, fmt.Errorf("qobuz: download to %s: %w", path, err)
+		return fmt.Errorf("qobuz: download to %s: %w", path, err)
 	}
-	return written, nil
+	return nil
 }
 
 type progressWriter struct {

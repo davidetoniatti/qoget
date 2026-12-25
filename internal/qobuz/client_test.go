@@ -259,12 +259,8 @@ func TestDownloadLeavesNothingHalfWritten(t *testing.T) {
 		t.Cleanup(server.Close)
 
 		client := qobuz.New(qobuz.Options{})
-		written, err := client.Download(context.Background(), &qobuz.File{URL: server.URL}, path, nil)
-		if err != nil {
+		if err := client.Download(context.Background(), server.URL, path, nil); err != nil {
 			t.Fatalf("Download: %v", err)
-		}
-		if written != int64(len(audio)) {
-			t.Errorf("wrote %d bytes, want %d", written, len(audio))
 		}
 		if appearedAs != "a temporary name" {
 			t.Errorf("mid-transfer the file was at %q, want a temporary name", appearedAs)
@@ -289,7 +285,7 @@ func TestDownloadLeavesNothingHalfWritten(t *testing.T) {
 		client := qobuz.New(qobuz.Options{})
 		path := filepath.Join(t.TempDir(), "01 - First Song.flac")
 
-		if _, err := client.Download(context.Background(), &qobuz.File{URL: server.URL}, path, nil); err == nil {
+		if err := client.Download(context.Background(), server.URL, path, nil); err == nil {
 			t.Fatal("Download should have failed")
 		}
 		if _, err := os.Stat(path); !os.IsNotExist(err) {
@@ -334,7 +330,7 @@ func TestStreamIsNotBoundByTheApiTimeout(t *testing.T) {
 	}
 
 	path := filepath.Join(t.TempDir(), "airbag.flac")
-	if _, err := client.Download(ctx, &qobuz.File{URL: server.URL + "/audio"}, path, nil); err != nil {
+	if err := client.Download(ctx, server.URL+"/audio", path, nil); err != nil {
 		t.Fatalf("Download: %v", err)
 	}
 	body, err := os.ReadFile(path)
@@ -368,7 +364,7 @@ func TestAStalledStreamIsGivenUpOn(t *testing.T) {
 
 	done := make(chan error, 1)
 	go func() {
-		_, err := client.Download(context.Background(), &qobuz.File{URL: server.URL}, path, nil)
+		err := client.Download(context.Background(), server.URL, path, nil)
 		done <- err
 	}()
 
@@ -407,12 +403,11 @@ func TestASlowStreamIsNotAStalledOne(t *testing.T) {
 	client := qobuz.New(qobuz.Options{StallTimeout: 200 * time.Millisecond})
 	path := filepath.Join(t.TempDir(), "01 - First Song.flac")
 
-	written, err := client.Download(context.Background(), &qobuz.File{URL: server.URL}, path, nil)
-	if err != nil {
+	if err := client.Download(context.Background(), server.URL, path, nil); err != nil {
 		t.Fatalf("Download: %v", err)
 	}
-	if written != int64(len(audio)) {
-		t.Errorf("wrote %d bytes, want %d", written, len(audio))
+	if got, err := os.ReadFile(path); err != nil || string(got) != string(audio) {
+		t.Errorf("file = %q, %v", got, err)
 	}
 }
 

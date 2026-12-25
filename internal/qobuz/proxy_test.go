@@ -21,8 +21,7 @@ import (
 func TestDownloadGoesThroughTheProxyOfTheEnvironment(t *testing.T) {
 	const target = "QOGET_TEST_PROXIED_DOWNLOAD"
 	if path := os.Getenv(target); path != "" {
-		file := &qobuz.File{URL: "http://stream.invalid/10000001.flac"}
-		if _, err := qobuz.New(qobuz.Options{}).Download(context.Background(), file, path, nil); err != nil {
+		if err := qobuz.New(qobuz.Options{}).Download(context.Background(), "http://stream.invalid/10000001.flac", path, nil); err != nil {
 			t.Fatalf("Download: %v", err)
 		}
 		return
