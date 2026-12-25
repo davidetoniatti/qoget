@@ -23,8 +23,8 @@ type Config struct {
 	// is the only credential there is.
 	AuthToken string `json:"auth_token"`
 
-	// AppID and Secrets are what the web player publishes. Kept once read so that a run
-	// does not fetch the player bundle every time; cleared when they stop working.
+	// AppID and Secrets are what the web player publishes. Written into the file by hand,
+	// they save a run from fetching the player bundle; nothing here fills them in.
 	AppID   string   `json:"app_id,omitempty"`
 	Secrets []string `json:"secrets,omitempty"`
 
@@ -86,7 +86,7 @@ func LoadFile(path string) (*Config, error) {
 		return cfg, nil
 	}
 	if err != nil {
-		return nil, fmt.Errorf("config: read %s: %w", path, err)
+		return nil, fmt.Errorf("config: %w", err)
 	}
 	if err := json.Unmarshal(data, cfg); err != nil {
 		return nil, fmt.Errorf("config: %s: %w", path, err)
@@ -131,7 +131,7 @@ func Save(path string, cfg *Config) error {
 		return err
 	}
 	if err := os.WriteFile(path, append(data, '\n'), 0o600); err != nil {
-		return fmt.Errorf("config: write %s: %w", path, err)
+		return fmt.Errorf("config: %w", err)
 	}
 	return nil
 }

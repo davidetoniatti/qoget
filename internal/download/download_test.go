@@ -142,7 +142,6 @@ func TestAlbumIsNotDownloadedTwice(t *testing.T) {
 		t.Errorf("second run = %+v, %v; want everything skipped", result, err)
 	}
 
-	// Without the history, the files on disk are what stops a second fetch.
 	plain := h.downloader(t, nil)
 	result, err = plain.AlbumByID(context.Background(), "abc123def456g")
 	if err != nil || result.Skipped != 2 {

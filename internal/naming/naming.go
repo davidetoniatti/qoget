@@ -47,7 +47,7 @@ func Expand(template string, vars Variables) string {
 	return Sanitize(b.String())
 }
 
-// Variables lists the names a template may use, for the help text.
+// Names lists the variables a template may use, for the help text.
 func Names() []string {
 	return []string{
 		"artist", "albumartist", "album", "version", "year", "date", "label", "genre",

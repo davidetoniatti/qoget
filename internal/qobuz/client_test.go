@@ -103,8 +103,8 @@ func TestAlbumReadsTheWholeListing(t *testing.T) {
 	}
 }
 
-// A listing that is missing or truncated must be refused rather than scored: the track
-// count is the strongest evidence a candidate has.
+// A listing that is missing or truncated must be refused: accepting it would download an
+// album with tracks missing.
 func TestAlbumRefusesAnIncompleteListing(t *testing.T) {
 	t.Run("no listing at all", func(t *testing.T) {
 		album := exampleAlbum()
@@ -193,7 +193,7 @@ func TestFileURLRefusesWhatItCannotUse(t *testing.T) {
 			wantErr: qobuz.ErrUnavailable,
 		},
 		{
-			name: "another container than the manifest names",
+			name: "another container than the requested one",
 			file: func(query url.Values) (int, map[string]any) {
 				return 200, map[string]any{
 					"url":       "https://streaming.qobuz.example/10000001.mp3",
@@ -216,15 +216,15 @@ func TestFileURLRefusesWhatItCannotUse(t *testing.T) {
 	}
 }
 
-// A file appears under the name the manifest gave it when it is whole, and not before.
+// A file appears under its final name when it is whole, and not before.
 func TestDownloadLeavesNothingHalfWritten(t *testing.T) {
 	audio := []byte("fLaC" + strings.Repeat("audio", 200))
 
 	t.Run("whole file", func(t *testing.T) {
 		path := filepath.Join(t.TempDir(), "sub", "01 - First Song.flac")
 
-		// What the destination looked like while the transfer was still running. The name in
-		// the manifest must not exist yet, however far along the transfer is.
+		// What the destination looked like while the transfer was still running. The final
+		// name must not exist yet, however far along the transfer is.
 		var appearedAs string
 		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			w.Header().Set("Content-Length", strconv.Itoa(len(audio)))
@@ -235,7 +235,7 @@ func TestDownloadLeavesNothingHalfWritten(t *testing.T) {
 			// that takes.
 			for range 200 {
 				if _, err := os.Stat(path); err == nil {
-					appearedAs = "the manifest's name"
+					appearedAs = "the final name"
 					break
 				}
 				if _, err := os.Stat(path + ".part"); err == nil {
@@ -279,7 +279,7 @@ func TestDownloadLeavesNothingHalfWritten(t *testing.T) {
 			t.Fatal("Download should have failed")
 		}
 		if _, err := os.Stat(path); !os.IsNotExist(err) {
-			t.Error("a half-written file must not appear under the manifest's name")
+			t.Error("a half-written file must not appear under its final name")
 		}
 		if _, err := os.Stat(path + ".part"); !os.IsNotExist(err) {
 			t.Error("the temporary file should have been removed")
@@ -358,7 +358,7 @@ func TestAStalledStreamIsGivenUpOn(t *testing.T) {
 	}
 
 	if _, err := os.Stat(path); !os.IsNotExist(err) {
-		t.Error("a stalled transfer must not appear under the manifest's name")
+		t.Error("a stalled transfer must not appear under its final name")
 	}
 	if _, err := os.Stat(path + ".part"); !os.IsNotExist(err) {
 		t.Error("the temporary file should have been removed")

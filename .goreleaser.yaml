@@ -2,13 +2,8 @@ version: 2
 
 project_name: qoget
 
-before:
-  hooks:
-    - go mod tidy
-
 builds:
   - main: ./cmd/qoget
-    binary: qoget
     env:
       - CGO_ENABLED=0
     flags:
@@ -32,7 +27,6 @@ checksum:
   name_template: checksums.txt
 
 changelog:
-  use: git
   sort: asc
   groups:
     - title: Features
@@ -45,5 +39,4 @@ changelog:
       order: 999
 
 release:
-  draft: false
   prerelease: auto

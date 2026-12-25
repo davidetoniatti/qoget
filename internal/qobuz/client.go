@@ -95,8 +95,7 @@ type Client struct {
 
 // Options configures a Client.
 type Options struct {
-	// AuthToken is the account's X-User-Auth-Token. Nothing works without one except Login,
-	// which is how one is obtained.
+	// AuthToken is the account's X-User-Auth-Token. Qobuz refuses every call without one.
 	AuthToken string
 
 	// NoFallback refuses a lower quality than the one asked for instead of accepting the
@@ -370,13 +369,12 @@ func (c *Client) signedFileURL(ctx context.Context, trackID string, format Forma
 	}
 
 	if response.URL == "" {
-		return nil, fmt.Errorf("qobuz: track %s: %w", trackID, ErrUnavailable)
+		return nil, ErrUnavailable
 	}
 	if response.Sample {
 		// A preview under the same field name as the real thing; taking it would save
 		// thirty seconds of audio as an album track.
-		return nil, fmt.Errorf("qobuz: track %s is only offered as a preview: %w",
-			trackID, ErrUnavailable)
+		return nil, fmt.Errorf("only offered as a preview: %w", ErrUnavailable)
 	}
 
 	delivered := format
@@ -386,13 +384,11 @@ func (c *Client) signedFileURL(ctx context.Context, trackID string, format Forma
 	if delivered.Extension() != format.Extension() {
 		// The file is already named, so a different container is unusable however good
 		// the audio is.
-		return nil, fmt.Errorf("qobuz: track %s came back as %s, not %s: %w",
-			trackID, delivered, format, ErrWrongContainer)
+		return nil, fmt.Errorf("came back as %s, not %s: %w", delivered, format, ErrWrongContainer)
 	}
 	// Within one container a higher format_id is a higher quality.
 	if c.noFallback && delivered < format {
-		return nil, fmt.Errorf("qobuz: track %s came back as %s, not %s: %w",
-			trackID, delivered, format, ErrLowerQuality)
+		return nil, fmt.Errorf("came back as %s, not %s: %w", delivered, format, ErrLowerQuality)
 	}
 
 	return &File{
@@ -489,7 +485,7 @@ func (c *Client) Download(ctx context.Context, url, path string, progress Progre
 	temporary := path + ".part"
 	out, err := os.Create(temporary)
 	if err != nil {
-		return fmt.Errorf("qobuz: create %s: %w", temporary, err)
+		return fmt.Errorf("qobuz: %w", err)
 	}
 
 	var dst io.Writer = out

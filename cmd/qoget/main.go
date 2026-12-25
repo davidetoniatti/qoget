@@ -118,7 +118,7 @@ func (env *environment) newFlagSet(name, synopsis string) (*flag.FlagSet, *downl
 	fs.StringVar(&f.cfg.Quality, "q", cfg.Quality, "quality to ask for: flac-24-192, flac-24-96, flac-16, mp3-320 (or 27, 7, 6, 5)")
 	fs.StringVar(&f.cfg.Directory, "d", cfg.Directory, "directory downloads go into")
 	fs.BoolVar(&f.cfg.EmbedArt, "embed-art", cfg.EmbedArt, "embed the cover in every track")
-	fs.BoolVar(&f.cfg.NoCover, "no-cover", cfg.NoCover, "leave no cover.jpg beside the tracks")
+	fs.BoolVar(&f.cfg.NoCover, "no-cover", cfg.NoCover, "save no cover.jpg beside the tracks")
 	fs.BoolVar(&f.ogCover, "og-cover", false, "fetch the cover as the label supplied it (same as -cover-size org)")
 	fs.StringVar(&f.cfg.CoverSize, "cover-size", cfg.CoverSize, "cover rendition: max (1400px), org (original), large (600px)")
 	fs.BoolVar(&f.cfg.AlbumsOnly, "albums-only", cfg.AlbumsOnly, "for artists and labels: skip singles, EPs and various-artists compilations")
@@ -149,7 +149,6 @@ func parseArgs(fs *flag.FlagSet, args []string) ([]string, error) {
 	}
 }
 
-// session is a configured client and downloader.
 type session struct {
 	client     *qobuz.Client
 	downloader *download.Downloader

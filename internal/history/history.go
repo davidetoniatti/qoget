@@ -18,7 +18,7 @@ type Store struct {
 	seen map[string]bool
 }
 
-// Open reads the file at path, creating its directory. A missing file is an empty history.
+// Open reads the file at path. A missing file is an empty history.
 func Open(path string) (*Store, error) {
 	s := &Store{path: path, seen: map[string]bool{}}
 	f, err := os.Open(path)
@@ -26,7 +26,7 @@ func Open(path string) (*Store, error) {
 		return s, nil
 	}
 	if err != nil {
-		return nil, fmt.Errorf("history: open %s: %w", path, err)
+		return nil, fmt.Errorf("history: %w", err)
 	}
 	defer func() { _ = f.Close() }()
 

@@ -16,9 +16,9 @@ artist or label discographies as tagged FLAC or MP3 files, from a URL or a searc
 - Tags from Qobuz metadata: Vorbis comments on FLAC, ID3v2.4 on MP3, optional embedded cover
 - Cover art in three sizes (1400 px, original, 600 px)
 - Configurable folder and file name templates, `Disc N` folders for multi-disc albums, `.m3u` playlists
-- Download history: nothing is fetched twice unless asked
+- Download history: albums and tracks already downloaded are skipped on later runs
 - Retries on network failures; half-written files never appear under their final name
-- Single static binary, no runtime dependencies
+- Single binary, no runtime dependencies to install (release builds are statically linked)
 
 ## Installation
 
@@ -28,7 +28,7 @@ artist or label discographies as tagged FLAC or MP3 files, from a URL or a searc
 go install github.com/davidetoniatti/qoget/cmd/qoget@latest
 ```
 
-Requires Go 1.25 or newer. The binary is installed in `$(go env GOPATH)/bin`.
+Requires Go 1.26 or newer. The binary is installed in `$(go env GOPATH)/bin`.
 
 ### Binaries
 
@@ -194,8 +194,9 @@ are one flat folder with tracks numbered in playlist order.
 ### History
 
 `~/.config/qoget/downloaded.txt`, one `kind:id` per line. Completed albums and tracks are
-recorded and skipped on later runs; an album with a failed track is not recorded, so a rerun
-completes it. Files already present on disk are never re-downloaded.
+recorded and skipped on later runs; an album is recorded as an album, not track by track, and
+one with a failed track is not recorded, so a rerun completes it. Playlists neither read nor
+update the history. A file already present at its destination path is not downloaded again.
 
 ```sh
 qoget history           # list

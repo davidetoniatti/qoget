@@ -348,12 +348,12 @@ func (d *Downloader) albums(ctx context.Context, albums []qobuz.Album, artist st
 	return result, errors.Join(failures...)
 }
 
-var epOrSingle = regexp.MustCompile(`(?i)(\bEP\b|\(single\)|- single\b|\bsingles?\b)`)
+var epOrSingle = regexp.MustCompile(`(?i)\b(EP|singles?)\b`)
 
 // IsAlbum reports whether a release counts as a proper album by the named artist: not a
 // single or an EP, and not a compilation credited to various artists. Qobuz's own release
 // type is used where it says one; the title is read where it does not. artist may be empty,
-// in which case only the various-artists check is skipped.
+// in which case a release by anyone but Various Artists counts.
 func IsAlbum(album *qobuz.Album, artist string) bool {
 	switch strings.ToLower(album.ReleaseType) {
 	case "", "album":

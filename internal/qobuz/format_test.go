@@ -44,8 +44,8 @@ func TestFormatContainer(t *testing.T) {
 	}
 }
 
-// A fallback may lower the quality but never change the container: the manifest naming the
-// file has already been written.
+// A fallback may lower the quality but never change the container: the file has already been
+// named by then.
 func TestFormatFallbacksStayInOneContainer(t *testing.T) {
 	for _, tc := range []struct {
 		format Format
