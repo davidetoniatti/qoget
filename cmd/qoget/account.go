@@ -50,7 +50,7 @@ func (env *environment) login(ctx context.Context, args []string) error {
 
 	if token == "" {
 		fmt.Fprint(env.stdout, "Paste the user_auth_token (see \"qoget login -h\" for where to find it): ")
-		token, err = env.readSecret()
+		token, err = env.readSecret(ctx)
 		if err != nil {
 			return err
 		}
@@ -84,16 +84,62 @@ func (env *environment) login(ctx context.Context, args []string) error {
 
 // readSecret reads one line without echo when stdin is a terminal, and plainly otherwise so
 // a token can be piped in.
-func (env *environment) readSecret() (string, error) {
-	if f, ok := env.stdin.(*os.File); ok && term.IsTerminal(int(f.Fd())) {
-		data, err := term.ReadPassword(int(f.Fd()))
-		return string(data), err
+func (env *environment) readSecret(ctx context.Context) (string, error) {
+	f, ok := env.stdin.(*os.File)
+	if !ok || !term.IsTerminal(int(f.Fd())) {
+		return env.readLine(ctx)
 	}
-	line, err := bufio.NewReader(env.stdin).ReadString('\n')
-	if err != nil && line == "" {
+	fd := int(f.Fd())
+	state, err := term.GetState(fd)
+	if err != nil {
 		return "", err
 	}
-	return strings.TrimSpace(line), nil
+	token, err := env.await(ctx, func() (string, error) {
+		data, err := term.ReadPassword(fd)
+		return string(data), err
+	})
+	if ctx.Err() != nil {
+		// ReadPassword is still waiting, with the echo off.
+		_ = term.Restore(fd, state)
+	}
+	return token, err
+}
+
+// readLine reads one line; the last one may lack its newline.
+func (env *environment) readLine(ctx context.Context) (string, error) {
+	return env.await(ctx, func() (string, error) {
+		line, err := bufio.NewReader(env.stdin).ReadString('\n')
+		if err != nil && line == "" {
+			return "", err
+		}
+		return strings.TrimSpace(line), nil
+	})
+}
+
+// await runs a read that knows nothing of ctx and gives up on it when ctx ends. The read
+// itself cannot be cancelled: it stays behind until the process exits, so an interrupted
+// command must not read stdin again.
+func (env *environment) await(ctx context.Context, read func() (string, error)) (string, error) {
+	type answer struct {
+		text string
+		err  error
+	}
+	answers := make(chan answer, 1)
+	go func() {
+		text, err := read()
+		answers <- answer{text, err}
+	}()
+	var got answer
+	select {
+	case got = <-answers:
+	case <-ctx.Done():
+	}
+	if ctx.Err() != nil {
+		// The cursor is still on the prompt's line.
+		fmt.Fprintln(env.stdout)
+		return "", context.Cause(ctx)
+	}
+	return got.text, got.err
 }
 
 const configHelp = `Usage: qoget config <show|path|set KEY VALUE|reset>

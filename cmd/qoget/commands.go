@@ -1,7 +1,6 @@
 package main
 
 import (
-	"bufio"
 	"context"
 	"errors"
 	"fmt"
@@ -237,11 +236,14 @@ func (env *environment) search(ctx context.Context, args []string) error {
 	}
 
 	fmt.Fprintf(env.stdout, "\nPick what to download (e.g. 1,3-5 or all; q to quit): ")
-	line, err := bufio.NewReader(env.stdin).ReadString('\n')
-	if err != nil && line == "" {
+	line, err := env.readLine(ctx)
+	if ctx.Err() != nil {
+		return err
+	}
+	if err != nil {
 		return nil
 	}
-	chosen, err := selection(strings.TrimSpace(line), len(links))
+	chosen, err := selection(line, len(links))
 	if err != nil {
 		return err
 	}
