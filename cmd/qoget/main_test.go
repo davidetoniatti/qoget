@@ -299,3 +299,21 @@ func TestSummaryCountsALinkThatCannotBeRead(t *testing.T) {
 		t.Errorf("err = %v, want both links counted as failed:\n%s", err, out)
 	}
 }
+
+// Qobuz is asked for a default number of results when given none, so neither zero nor less
+// may reach it.
+func TestSearchesRefuseANumberOfResultsBelowOne(t *testing.T) {
+	requests := stubQobuz(t, `{"albums":{"items":[]}}`)
+	env, _ := testEnvironment(t, strings.NewReader(""))
+	for _, n := range []string{"0", "-3"} {
+		if err := env.lucky(context.Background(), []string{"-n", n, "song"}); err == nil || !strings.Contains(err.Error(), "-n must be") {
+			t.Errorf("lucky -n %s: err = %v, want the number refused", n, err)
+		}
+		if err := env.search(context.Background(), []string{"-l", n, "song"}); err == nil || !strings.Contains(err.Error(), "-l must be") {
+			t.Errorf("search -l %s: err = %v, want the number refused", n, err)
+		}
+	}
+	if len(*requests) != 0 {
+		t.Errorf("%d requests, want none", len(*requests))
+	}
+}

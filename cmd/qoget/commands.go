@@ -210,6 +210,9 @@ func (env *environment) search(ctx context.Context, args []string) error {
 		fs.Usage()
 		return errors.New("search needs a query")
 	}
+	if limit <= 0 {
+		return fmt.Errorf("-l must be a positive number, not %d", limit)
+	}
 	s, err := env.session(f)
 	if err != nil {
 		return err
@@ -265,6 +268,9 @@ func (env *environment) lucky(ctx context.Context, args []string) error {
 	if strings.TrimSpace(query) == "" {
 		fs.Usage()
 		return errors.New("lucky needs a query")
+	}
+	if count <= 0 {
+		return fmt.Errorf("-n must be a positive number, not %d", count)
 	}
 	s, err := env.session(f)
 	if err != nil {
