@@ -182,6 +182,7 @@ func (env *environment) session(f *downloadFlags) (*session, error) {
 		Client:        client,
 		Directory:     f.directory,
 		Quality:       format,
+		NoFallback:    f.noFallback,
 		FolderFormat:  f.folderFormat,
 		TrackFormat:   f.trackFormat,
 		EmbedArt:      f.embedArt,

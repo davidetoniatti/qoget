@@ -593,3 +593,66 @@ func TestTheSameTrackMetAgainIsSkipped(t *testing.T) {
 		t.Errorf("result = %+v, %v; want 1 downloaded and 1 skipped", result, err)
 	}
 }
+
+// With NoFallback an album that offers less than was asked for is refused outright, before
+// anything is written or fetched.
+func TestNoFallbackRefusesALowerQuality(t *testing.T) {
+	cd := firstAlbum()
+	cd.MaxBitDepth, cd.MaxSampleRate, cd.NoHiRes = 16, 44.1, true
+	refuse := func(o *download.Options) { o.NoFallback = true }
+
+	for _, tc := range []struct {
+		name   string
+		failed int
+		fetch  func(*download.Downloader) (download.Result, error)
+	}{
+		{"album", 2, func(d *download.Downloader) (download.Result, error) {
+			return d.AlbumByID(context.Background(), cd.ID)
+		}},
+		{"track", 1, func(d *download.Downloader) (download.Result, error) {
+			return d.TrackByID(context.Background(), "900000001")
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			h := start(t, qobuztest.New(cd), qobuz.Options{})
+			result, err := tc.fetch(h.downloader(t, refuse))
+			if err == nil || !strings.Contains(err.Error(), "flac-24-192") || !strings.Contains(err.Error(), "flac-16") {
+				t.Errorf("error = %v, want one naming both qualities", err)
+			}
+			if result.Downloaded != 0 || result.Failed != tc.failed {
+				t.Errorf("result = %+v, want %d failed", result, tc.failed)
+			}
+			if entries, _ := os.ReadDir(h.dir); len(entries) != 0 {
+				t.Errorf("a refused download left %v", entries)
+			}
+			if got := h.stub.Count("/image/abc123def456g_max.jpg"); got != 0 {
+				t.Errorf("the cover was fetched %d times", got)
+			}
+		})
+	}
+
+	t.Run("playlist", func(t *testing.T) {
+		hires := boxSet()
+		hires.MaxSampleRate = 192
+		stub := qobuztest.New(cd, hires)
+		stub.Playlists["77"] = qobuztest.Playlist{ID: "77", Name: "Mix",
+			Tracks: [][2]string{{cd.ID, "900000001"}, {"box", "3"}}}
+		h := start(t, stub, qobuz.Options{})
+
+		result, err := h.downloader(t, refuse).PlaylistByID(context.Background(), "77")
+		if err == nil || !strings.Contains(err.Error(), "Opening Track") || !strings.Contains(err.Error(), "flac-16") {
+			t.Errorf("error = %v, want one naming the refused track and its quality", err)
+		}
+		if result.Downloaded != 1 || result.Failed != 1 {
+			t.Errorf("result = %+v, want only the lower one refused", result)
+		}
+	})
+
+	t.Run("mp3", func(t *testing.T) {
+		h := start(t, qobuztest.New(cd), qobuz.Options{})
+		d := h.downloader(t, func(o *download.Options) { o.NoFallback = true; o.Quality = qobuz.FormatMP3 })
+		if result, err := d.AlbumByID(context.Background(), cd.ID); err != nil || result.Downloaded != 2 {
+			t.Errorf("result = %+v, %v; every album has an MP3", result, err)
+		}
+	})
+}

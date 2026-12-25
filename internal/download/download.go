@@ -34,6 +34,9 @@ type Options struct {
 	Directory string
 	Quality   qobuz.Format
 
+	// NoFallback fails what is not offered in Quality instead of taking the best there is.
+	NoFallback bool
+
 	FolderFormat string
 	TrackFormat  string
 
@@ -135,7 +138,10 @@ func (d *Downloader) Album(ctx context.Context, album *qobuz.Album) (Result, err
 		d.printf("skipping %s - %s: already downloaded (see history)\n", album.Artist, album.FullTitle())
 		return Result{Skipped: len(album.Tracks)}, nil
 	}
-	format := qobuz.Clamp(d.opts.Quality, album)
+	format, err := d.format(album)
+	if err != nil {
+		return Result{Failed: len(album.Tracks)}, fmt.Errorf("%s: %w", album.FullTitle(), err)
+	}
 	dir := filepath.Join(d.opts.Directory, d.folderName(album, format))
 	d.printf("%s - %s (%s) → %s\n", album.Artist, album.FullTitle(), format, dir)
 
@@ -203,7 +209,10 @@ func (d *Downloader) Track(ctx context.Context, track *qobuz.Track) (Result, err
 		return Result{Skipped: 1}, nil
 	}
 	album := track.Album
-	format := qobuz.Clamp(d.opts.Quality, album)
+	format, err := d.format(album)
+	if err != nil {
+		return Result{Failed: 1}, fmt.Errorf("%s: %w", track.FullTitle(), err)
+	}
 	dir := filepath.Join(d.opts.Directory, d.folderName(album, format))
 	d.printf("%s - %s (%s) → %s\n", album.Artist, track.FullTitle(), format, dir)
 	if err := os.MkdirAll(dir, 0o755); err != nil {
@@ -262,7 +271,13 @@ func (d *Downloader) Playlist(ctx context.Context, playlist *qobuz.Playlist) (Re
 			continue
 		}
 		album := track.Album
-		format := qobuz.Clamp(d.opts.Quality, album)
+		format, err := d.format(album)
+		if err != nil {
+			d.printf("  [%d/%d] %s: %v\n", i+1, len(playlist.Tracks), track.FullTitle(), err)
+			result.Failed++
+			failures = append(failures, fmt.Errorf("%s: %w", track.FullTitle(), err))
+			continue
+		}
 		extra := naming.Variables{
 			"playlist":      playlist.Name,
 			"playlistindex": naming.Number(i+1, len(playlist.Tracks)),
@@ -447,6 +462,16 @@ func (d *Downloader) cover(ctx context.Context, album *qobuz.Album, dir string, 
 		return nil
 	}
 	return data
+}
+
+// format is what an album's tracks are asked for in: the quality wanted, lowered to what the
+// album offers unless NoFallback refuses that.
+func (d *Downloader) format(album *qobuz.Album) (qobuz.Format, error) {
+	offered := qobuz.Clamp(d.opts.Quality, album)
+	if d.opts.NoFallback && offered != d.opts.Quality {
+		return 0, fmt.Errorf("offered in %s, not in the %s asked for", offered, d.opts.Quality)
+	}
+	return offered, nil
 }
 
 // folderName expands the folder template for an album at the quality it will be fetched at.

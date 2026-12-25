@@ -139,8 +139,8 @@ the second column.
 | `-track-format` | `track_format` | Track file name template |
 | `-i` | | (`dl` only) File of URLs, one per line |
 
-The requested quality is a ceiling: Qobuz serves what the master has, and the folder is named
-for what was delivered. FLAC never falls back to MP3.
+Without `-no-fallback` the requested quality is a ceiling: Qobuz serves what the master has, and
+the folder is named for what was delivered. FLAC never falls back to MP3.
 
 ## Configuration
 
