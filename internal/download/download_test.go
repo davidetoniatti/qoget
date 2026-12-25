@@ -72,10 +72,19 @@ func comments(t *testing.T, path string) map[string]string {
 	return fields
 }
 
-func hasPicture(t *testing.T, path string) bool {
+// picture is the one a file embeds, nil for none.
+func picture(t *testing.T, path string) []byte {
 	t.Helper()
 	_, _, pictures := qobuztest.ReadFLAC(t, path)
-	return len(pictures) > 0
+	if len(pictures) == 0 {
+		return nil
+	}
+	return pictures[0].ImageData
+}
+
+func hasPicture(t *testing.T, path string) bool {
+	t.Helper()
+	return picture(t, path) != nil
 }
 
 // The whole point: an album URL becomes a folder of tagged files with a cover.
@@ -115,6 +124,9 @@ func TestAlbumBecomesATaggedFolder(t *testing.T) {
 	}
 	if !hasPicture(t, first) {
 		t.Error("the cover should be embedded")
+	}
+	if got := h.stub.Count("/image/abc123def456g_max.jpg"); got != 1 {
+		t.Errorf("the cover was fetched %d times, want 1 for the folder and the tracks", got)
 	}
 	if entries, _ := os.ReadDir(want); len(entries) != 3 {
 		t.Errorf("folder holds %d entries, want 3 (no .part, no .m3u)", len(entries))
@@ -384,27 +396,31 @@ func TestALoweredQualityIsShown(t *testing.T) {
 	}
 }
 
-// NoCover is about what this run writes: a cover.jpg already in the folder is somebody's, so
-// it is neither removed nor embedded in place of the album's own.
-func TestNoCoverLeavesAnExistingCoverAlone(t *testing.T) {
+// Whether or not one is wanted there, a cover.jpg already in the folder is somebody's, so it is
+// neither replaced nor removed, nor embedded in place of the album's own.
+func TestAnExistingCoverIsLeftAlone(t *testing.T) {
 	const image = "/image/abc123def456g_max.jpg"
 	for _, tc := range []struct {
 		name     string
+		noCover  bool
 		embed    bool
 		requests int
 		fetch    func(*download.Downloader) (download.Result, error)
 	}{
-		{"album", false, 0, func(d *download.Downloader) (download.Result, error) {
+		{"no cover, album", true, false, 0, func(d *download.Downloader) (download.Result, error) {
 			return d.AlbumByID(context.Background(), "abc123def456g")
 		}},
-		{"album, embedded", true, 1, func(d *download.Downloader) (download.Result, error) {
+		{"no cover, album, embedded", true, true, 1, func(d *download.Downloader) (download.Result, error) {
 			return d.AlbumByID(context.Background(), "abc123def456g")
 		}},
-		{"track", false, 0, func(d *download.Downloader) (download.Result, error) {
+		{"no cover, track", true, false, 0, func(d *download.Downloader) (download.Result, error) {
 			return d.TrackByID(context.Background(), "900000001")
 		}},
-		{"track, embedded", true, 1, func(d *download.Downloader) (download.Result, error) {
+		{"no cover, track, embedded", true, true, 1, func(d *download.Downloader) (download.Result, error) {
 			return d.TrackByID(context.Background(), "900000001")
+		}},
+		{"album, embedded", false, true, 1, func(d *download.Downloader) (download.Result, error) {
+			return d.AlbumByID(context.Background(), "abc123def456g")
 		}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -417,7 +433,7 @@ func TestNoCoverLeavesAnExistingCoverAlone(t *testing.T) {
 			if err := os.WriteFile(own, []byte("my own scan"), 0o644); err != nil {
 				t.Fatal(err)
 			}
-			d := h.downloader(t, func(o *download.Options) { o.NoCover = true; o.EmbedArt = tc.embed })
+			d := h.downloader(t, func(o *download.Options) { o.NoCover = tc.noCover; o.EmbedArt = tc.embed })
 
 			if _, err := tc.fetch(d); err != nil {
 				t.Fatal(err)
@@ -435,6 +451,53 @@ func TestNoCoverLeavesAnExistingCoverAlone(t *testing.T) {
 				t.Errorf("temporary covers left behind: %v", left)
 			}
 		})
+	}
+}
+
+// Albums that share a folder share its cover.jpg, which is the first one's, and nothing else.
+func TestAlbumsInOneFolderEmbedTheirOwnCovers(t *testing.T) {
+	second := firstAlbum()
+	second.ID, second.Title, second.UPC = "second", "Second Album", "0000000000003"
+	second.Tracks = []qobuztest.Track{
+		{ID: 900000011, Title: "Other Opening", Position: 1, Medium: 1},
+		{ID: 900000012, Title: "Other Ending", Position: 2, Medium: 1},
+	}
+	stub := qobuztest.New(firstAlbum(), second)
+	h := start(t, stub, qobuz.Options{})
+	d := h.downloader(t, func(o *download.Options) { o.EmbedArt = true; o.FolderFormat = "{artist}" })
+	dir := filepath.Join(h.dir, "Some Band")
+
+	// One track at a time, to tell a cover this run saved for the album from another's.
+	for _, id := range []string{"900000001", "900000002"} {
+		if _, err := d.TrackByID(context.Background(), id); err != nil {
+			t.Fatal(err)
+		}
+	}
+	album, err := h.client.Album(context.Background(), "second")
+	if err != nil {
+		t.Fatal(err)
+	}
+	album.Image = stub.BaseURL + "/image/second.jpg" // served smaller than the first's
+	if _, err := d.Album(context.Background(), album); err != nil {
+		t.Fatal(err)
+	}
+
+	first, other := qobuztest.LargeCoverBytes(), qobuztest.FixtureBytes("cover.jpg")
+	for name, want := range map[string][]byte{
+		"01. Opening Track.flac": first, "02. Second Track.flac": first,
+		"01. Other Opening.flac": other, "02. Other Ending.flac": other,
+	} {
+		if got := picture(t, filepath.Join(dir, name)); !bytes.Equal(got, want) {
+			t.Errorf("%s embeds a cover of %d bytes, want its album's %d", name, len(got), len(want))
+		}
+	}
+	if cover, err := os.ReadFile(filepath.Join(dir, "cover.jpg")); err != nil || !bytes.Equal(cover, first) {
+		t.Errorf("cover.jpg is %d bytes, %v; want the first album's", len(cover), err)
+	}
+	for _, image := range []string{"/image/abc123def456g_max.jpg", "/image/second.jpg"} {
+		if got := stub.Count(image); got != 1 {
+			t.Errorf("%s was fetched %d times, want 1", image, got)
+		}
 	}
 }
 

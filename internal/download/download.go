@@ -78,6 +78,9 @@ type Downloader struct {
 
 	// totals holds the trackTotals of each album read in this run, nil for one that could not be.
 	totals map[string]map[int]int
+
+	// saved is the id of the album each cover.jpg written in this run is of.
+	saved map[string]string
 }
 
 // errNameTaken names {tracknumber} because it is the one variable that differs for every
@@ -99,7 +102,7 @@ func New(opts Options) (*Downloader, error) {
 	if opts.CoverSize == "" {
 		opts.CoverSize = qobuz.CoverMax
 	}
-	return &Downloader{opts: opts, given: map[string]string{}, totals: map[string]map[int]int{}}, nil
+	return &Downloader{opts: opts, given: map[string]string{}, totals: map[string]map[int]int{}, saved: map[string]string{}}, nil
 }
 
 // Result is what one download did.
@@ -456,16 +459,21 @@ func (d *Downloader) artwork(dir string) *artwork {
 }
 
 // save stores the album's cover beside the tracks, unless told not to or one is there already.
+// One that this run did not save for this album may be of another that shares the folder, or the
+// user's own, and is not what the tracks embed.
 func (a *artwork) save(ctx context.Context, album *qobuz.Album) {
 	if a.d.opts.NoCover || album.Image == "" {
 		return
 	}
 	path := filepath.Join(a.dir, CoverName)
 	if _, err := os.Stat(path); err == nil {
-		a.paths[album.ID] = path
+		if a.d.saved[path] == album.ID {
+			a.paths[album.ID] = path
+		}
 		return
 	}
 	a.fetch(ctx, album, path)
+	a.d.saved[path] = album.ID
 }
 
 func (a *artwork) fetch(ctx context.Context, album *qobuz.Album, path string) {
