@@ -125,10 +125,38 @@ func Save(path string, cfg *Config) error {
 	if err != nil {
 		return err
 	}
-	if err := os.WriteFile(path, append(data, '\n'), 0o600); err != nil {
+	if err := write(path, append(data, '\n')); err != nil {
 		return fmt.Errorf("config: %w", err)
 	}
 	return nil
+}
+
+// write replaces the file at path, or the one a link there points at. The new one is made
+// beside it and renamed over it: the token never enters a file others may read or have open,
+// and an interruption leaves the old one whole.
+func write(path string, data []byte) error {
+	target, err := filepath.EvalSymlinks(path)
+	if errors.Is(err, os.ErrNotExist) {
+		return os.WriteFile(path, data, 0o600)
+	}
+	if err != nil {
+		return err
+	}
+	f, err := os.CreateTemp(filepath.Dir(target), "config-*.tmp") // mode 0600
+	if err != nil {
+		return err
+	}
+	_, err = f.Write(data)
+	if closeErr := f.Close(); err == nil {
+		err = closeErr
+	}
+	if err == nil {
+		err = os.Rename(f.Name(), target)
+	}
+	if err != nil {
+		_ = os.Remove(f.Name())
+	}
+	return err
 }
 
 // Keys lists what Set accepts, sorted.
