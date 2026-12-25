@@ -6,13 +6,16 @@ import (
 	"flag"
 	"io"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 
 	"github.com/davidetoniatti/qoget/internal/link"
+	"github.com/davidetoniatti/qoget/internal/qobuz/qobuztest"
 )
 
 // TestMain keeps every test off the network: a request nobody stubbed fails.
@@ -140,6 +143,42 @@ func TestCommandsTakeFlagsAfterTheArguments(t *testing.T) {
 		if err := command(env, context.Background(), []string{"track:1", "-h"}); !errors.Is(err, flag.ErrHelp) {
 			t.Errorf("%s: err = %v, want the help", name, err)
 		}
+	}
+}
+
+// A quality lower than asked for shows in what the album offers, or only once the stream is
+// asked for; -no-fallback must refuse both.
+func TestNoFallbackFetchesNothingLower(t *testing.T) {
+	// Streams do not go through http.DefaultTransport, so a server on this machine has them.
+	var streams atomic.Int32
+	audio := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		streams.Add(1)
+		_, _ = w.Write(qobuztest.FixtureBytes("blank.flac"))
+	}))
+	defer audio.Close()
+
+	for name, album := range map[string]string{
+		"offered":   `"maximum_bit_depth":16,"maximum_sampling_rate":44.1`,
+		"delivered": `"maximum_bit_depth":24,"maximum_sampling_rate":192,"hires_streamable":true`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			// One answer serves both calls: the album, and the stream of its track.
+			stubQobuz(t, `{"id":"a1","title":"Some Album","streamable":true,`+album+`,
+				"tracks":{"items":[{"id":1,"title":"Some Track","track_number":1,"streamable":true}]},
+				"url":"`+audio.URL+`","format_id":6}`)
+			streams.Store(0)
+			env, out := testEnvironment(t, strings.NewReader(""))
+			err := env.download(context.Background(), []string{"album:a1", "-no-cover", "-no-fallback"})
+			if err == nil || streams.Load() != 0 || !strings.Contains(out.String(), "flac-16, not") {
+				t.Errorf("err = %v, %d streams fetched, want the quality refused:\n%s", err, streams.Load(), out)
+			}
+
+			env, out = testEnvironment(t, strings.NewReader(""))
+			err = env.download(context.Background(), []string{"album:a1", "-no-cover"})
+			if err != nil || streams.Load() != 1 {
+				t.Errorf("without the flag: err = %v, %d streams fetched, want 1:\n%s", err, streams.Load(), out)
+			}
+		})
 	}
 }
 
