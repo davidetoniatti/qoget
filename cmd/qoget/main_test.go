@@ -182,6 +182,40 @@ func TestNoFallbackFetchesNothingLower(t *testing.T) {
 	}
 }
 
+// The shell leaves the ~ of "-d=~/music" alone, as it does one in the settings.
+func TestDirectoryMayStartAtHome(t *testing.T) {
+	audio := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write(qobuztest.FixtureBytes("blank.flac"))
+	}))
+	defer audio.Close()
+	stubQobuz(t, `{"id":"a1","title":"Some Album","streamable":true,
+		"tracks":{"items":[{"id":1,"title":"Some Track","track_number":1,"streamable":true}]},
+		"url":"`+audio.URL+`","format_id":6}`)
+
+	for name, tc := range map[string]struct {
+		environment string
+		args        []string
+	}{
+		"flag":        {"", []string{"-d=~/music"}},
+		"environment": {"~/music", nil},
+	} {
+		t.Run(name, func(t *testing.T) {
+			env, out := testEnvironment(t, strings.NewReader(""))
+			home := t.TempDir()
+			t.Setenv("HOME", home)
+			t.Setenv("USERPROFILE", home)
+			t.Setenv("QOGET_DIRECTORY", tc.environment)
+			t.Chdir(t.TempDir())
+			if err := env.download(context.Background(), append(tc.args, "-no-cover", "album:a1")); err != nil {
+				t.Fatalf("%v\n%s", err, out)
+			}
+			if tracks, _ := filepath.Glob(filepath.Join(home, "music", "*", "*.flac")); len(tracks) != 1 {
+				t.Errorf("%d tracks in ~/music, want 1:\n%s", len(tracks), out)
+			}
+		})
+	}
+}
+
 func TestLuckySearchesOnlyForTheQuery(t *testing.T) {
 	requests := stubQobuz(t, `{"tracks":{"items":[]}}`)
 	env, _ := testEnvironment(t, strings.NewReader(""))

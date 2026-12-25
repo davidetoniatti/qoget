@@ -91,8 +91,8 @@ func LoadFile(path string) (*Config, error) {
 }
 
 // Load is the settings a run uses: LoadFile, then the environment (QOGET_AUTH_TOKEN,
-// QOGET_QUALITY and QOGET_DIRECTORY override the file), empty templates replaced by the
-// defaults and ~ expanded. Saving the result would write all that to the file.
+// QOGET_QUALITY and QOGET_DIRECTORY override the file) and empty templates replaced by the
+// defaults. Saving the result would write all that to the file.
 func Load(path string) (*Config, error) {
 	cfg, err := LoadFile(path)
 	if err != nil {
@@ -113,7 +113,6 @@ func Load(path string) (*Config, error) {
 	if cfg.TrackFormat == "" {
 		cfg.TrackFormat = naming.DefaultTrack
 	}
-	cfg.Directory = expandHome(cfg.Directory)
 	return cfg, nil
 }
 
@@ -252,7 +251,8 @@ func homeDir() string {
 	return home
 }
 
-func expandHome(p string) string {
+// ExpandHome replaces the ~ a path may start with by the home directory.
+func ExpandHome(p string) string {
 	if p == "~" || strings.HasPrefix(p, "~/") {
 		return filepath.Join(homeDir(), strings.TrimPrefix(p, "~"))
 	}

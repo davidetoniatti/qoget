@@ -183,7 +183,7 @@ func (env *environment) session(f *downloadFlags) (*session, error) {
 	})
 	downloader, err := download.New(download.Options{
 		Client:        client,
-		Directory:     f.cfg.Directory,
+		Directory:     config.ExpandHome(f.cfg.Directory),
 		Quality:       format,
 		NoFallback:    f.cfg.NoFallback,
 		FolderFormat:  f.cfg.FolderFormat,
