@@ -76,19 +76,30 @@ func HistoryPath() string {
 	return filepath.Join(Dir(), "downloaded.txt")
 }
 
-// Load reads the settings at path over the defaults, then applies the environment:
-// QOGET_AUTH_TOKEN, QOGET_QUALITY and QOGET_DIRECTORY override the file. A missing
-// file is the defaults.
-func Load(path string) (*Config, error) {
+// LoadFile reads the settings at path over the defaults, as written there: it is what to
+// change and Save. A missing file is the defaults.
+func LoadFile(path string) (*Config, error) {
 	cfg := Default()
 	data, err := os.ReadFile(path)
-	if err != nil && !errors.Is(err, os.ErrNotExist) {
+	if errors.Is(err, os.ErrNotExist) {
+		return cfg, nil
+	}
+	if err != nil {
 		return nil, fmt.Errorf("config: read %s: %w", path, err)
 	}
-	if err == nil {
-		if err := json.Unmarshal(data, cfg); err != nil {
-			return nil, fmt.Errorf("config: %s: %w", path, err)
-		}
+	if err := json.Unmarshal(data, cfg); err != nil {
+		return nil, fmt.Errorf("config: %s: %w", path, err)
+	}
+	return cfg, nil
+}
+
+// Load is the settings a run uses: LoadFile, then the environment (QOGET_AUTH_TOKEN,
+// QOGET_QUALITY and QOGET_DIRECTORY override the file), empty templates replaced by the
+// defaults and ~ expanded. Saving the result would write all that to the file.
+func Load(path string) (*Config, error) {
+	cfg, err := LoadFile(path)
+	if err != nil {
+		return nil, err
 	}
 	if v := os.Getenv("QOGET_AUTH_TOKEN"); v != "" {
 		cfg.AuthToken = v

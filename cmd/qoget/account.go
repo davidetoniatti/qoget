@@ -43,7 +43,7 @@ func (env *environment) login(ctx context.Context, args []string) error {
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
-	cfg, err := config.Load(env.configPath)
+	cfg, err := config.LoadFile(env.configPath)
 	if err != nil {
 		return err
 	}
@@ -161,7 +161,11 @@ func (env *environment) configure(args []string) error {
 		fmt.Fprint(env.stdout, help)
 		return nil
 	}
-	cfg, err := config.Load(env.configPath)
+	load := config.LoadFile
+	if args[0] == "show" {
+		load = config.Load
+	}
+	cfg, err := load(env.configPath)
 	if err != nil {
 		return err
 	}
