@@ -21,6 +21,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -35,11 +36,7 @@ const (
 	// gets a different page.
 	defaultUserAgent = "Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:83.0) Gecko/20100101 Firefox/83.0"
 
-	// listingLimit asks for a whole album in one response. Qobuz pages track listings, and
-	// a listing that arrived truncated would be downloaded with tracks missing.
-	listingLimit = 500
-
-	// pageLimit is how many albums or tracks one page of an artist, label or playlist holds.
+	// pageLimit is how many albums or tracks are asked for in one page of a listing.
 	pageLimit = 500
 
 	defaultTimeout = 30 * time.Second
@@ -272,15 +269,34 @@ func (c *Client) SearchAlbums(ctx context.Context, query string, limit int) ([]A
 	return albums, nil
 }
 
-// Album returns one album with its whole track listing.
+// Album returns one album with its whole track listing, paging through it. A listing that ends
+// short of its total is refused: it would be downloaded with tracks missing.
 func (c *Client) Album(ctx context.Context, id string) (*Album, error) {
 	var item albumJSON
-	if err := c.get(ctx, "album/get", url.Values{
-		"album_id": {id},
-		"limit":    {strconv.Itoa(listingLimit)},
-		"offset":   {"0"},
-	}, &item); err != nil {
-		return nil, err
+	for offset := 0; ; {
+		var page albumJSON
+		if err := c.get(ctx, "album/get", url.Values{
+			"album_id": {id},
+			"limit":    {strconv.Itoa(pageLimit)},
+			"offset":   {strconv.Itoa(offset)},
+		}, &page); err != nil {
+			return nil, err
+		}
+		held := len(item.Tracks.Items)
+		if offset == 0 {
+			item = page
+		} else {
+			// A track sent twice must not pass for one that is missing.
+			for _, track := range page.Tracks.Items {
+				if !slices.ContainsFunc(item.Tracks.Items, func(t trackJSON) bool { return t.ID == track.ID }) {
+					item.Tracks.Items = append(item.Tracks.Items, track)
+				}
+			}
+		}
+		offset += len(page.Tracks.Items)
+		if len(item.Tracks.Items) == held || len(item.Tracks.Items) >= item.Tracks.Total {
+			break
+		}
 	}
 
 	if len(item.Tracks.Items) == 0 {

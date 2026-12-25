@@ -118,13 +118,21 @@ func TestAlbumRefusesAnIncompleteListing(t *testing.T) {
 		}
 	})
 
+	// The stub answers any offset with the same tracks, which must not add up to the total.
 	t.Run("truncated listing", func(t *testing.T) {
 		album := exampleAlbum()
 		album.ClaimedTotal = 12
 		client := qobuztest.New(album).Start(t, qobuz.Options{AppID: "1", Secrets: []string{"s"}})
 
 		if _, err := client.Album(context.Background(), album.ID); err == nil ||
-			!strings.Contains(err.Error(), "truncated") {
+			!strings.Contains(err.Error(), "truncated at 2 of 12") {
+			t.Fatalf("Album error = %v", err)
+		}
+	})
+
+	t.Run("listing that ends early", func(t *testing.T) {
+		if _, err := listingServer(t, 612, 700, 500).Album(context.Background(), "1"); err == nil ||
+			!strings.Contains(err.Error(), "truncated at 612 of 700") {
 			t.Fatalf("Album error = %v", err)
 		}
 	})

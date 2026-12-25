@@ -177,3 +177,16 @@ func TestListingsAreReadToTheirEnd(t *testing.T) {
 		}
 	}
 }
+
+func TestAlbumReadsAListingLongerThanOnePage(t *testing.T) {
+	for _, limit := range []int{500, 100} {
+		album, err := listingServer(t, 1201, 1201, limit).Album(context.Background(), "1")
+		if err != nil {
+			t.Errorf("pages of %d: %v", limit, err)
+			continue
+		}
+		if len(album.Tracks) != 1201 || album.Tracks[1200].ID != "1201" {
+			t.Errorf("pages of %d: read %d tracks, want 1201 in order", limit, len(album.Tracks))
+		}
+	}
+}
