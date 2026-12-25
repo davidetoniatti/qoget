@@ -447,8 +447,11 @@ func TestAnExistingCoverIsLeftAlone(t *testing.T) {
 			if got := hasPicture(t, filepath.Join(dir, "01. Opening Track.flac")); got != tc.embed {
 				t.Errorf("embedded cover = %v, want %v", got, tc.embed)
 			}
-			if left, _ := filepath.Glob(filepath.Join(dir, ".cover-*")); len(left) != 0 {
-				t.Errorf("temporary covers left behind: %v", left)
+			entries, _ := os.ReadDir(dir) // the brackets in its name mean something to Glob
+			for _, entry := range entries {
+				if name := entry.Name(); name != "cover.jpg" && strings.Contains(name, "cover") {
+					t.Errorf("temporary cover left behind: %s", name)
+				}
 			}
 		})
 	}
@@ -524,12 +527,22 @@ func TestAPlaylistSaysWhenACoverIsMissing(t *testing.T) {
 	}
 }
 
+// The covers wait outside the library, where a run that is killed would leave them for good.
 func TestAPlaylistFetchesEachCoverOnceAndOnlyWhenNeeded(t *testing.T) {
+	waiting := t.TempDir()
+	t.Setenv("TMPDIR", waiting)
+	t.Setenv("TMP", waiting) // the one Windows reads
 	stub := qobuztest.New(firstAlbum(), boxSet())
 	stub.Playlists["77"] = qobuztest.Playlist{ID: "77", Name: "Mix",
 		Tracks: [][2]string{{"abc123def456g", "900000001"}, {"box", "1"}, {"abc123def456g", "900000002"}}}
 	h := start(t, stub, qobuz.Options{})
 	dir := filepath.Join(h.dir, "Mix")
+	stub.File = func(query url.Values) (int, map[string]any) {
+		if covers, _ := filepath.Glob(filepath.Join(dir, "*cover*")); len(covers) != 0 {
+			t.Errorf("covers in the playlist's folder during the run: %v", covers)
+		}
+		return 200, map[string]any{"url": stub.BaseURL + "/stream/" + query.Get("track_id") + ".flac", "format_id": 27}
+	}
 
 	for _, want := range []download.Result{{Dir: dir, Downloaded: 3}, {Dir: dir, Skipped: 3}} {
 		d := h.downloader(t, func(o *download.Options) { o.EmbedArt = true })
@@ -541,8 +554,8 @@ func TestAPlaylistFetchesEachCoverOnceAndOnlyWhenNeeded(t *testing.T) {
 				t.Errorf("the cover of %s was fetched %d times, want 1 for both runs", id, got)
 			}
 		}
-		if left, _ := filepath.Glob(filepath.Join(dir, "*cover*")); len(left) != 0 {
-			t.Errorf("covers left in the playlist's folder: %v", left)
+		if left, _ := os.ReadDir(waiting); len(left) != 0 {
+			t.Errorf("temporary covers left behind: %v", left)
 		}
 	}
 	for _, name := range []string{"01. Opening Track.flac", "02. Track One.flac", "03. Second Track.flac"} {

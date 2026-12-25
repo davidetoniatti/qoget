@@ -454,6 +454,10 @@ type artwork struct {
 
 	// paths is where each album's cover is, by album id: "" for one that could not be fetched.
 	paths map[string]string
+
+	// temporary is where the covers that are not to stay in dir wait until remove, "" until there
+	// is one. It is outside the library, which a run that is killed would leave them in for good.
+	temporary string
 }
 
 func (d *Downloader) artwork(dir string) *artwork {
@@ -493,7 +497,7 @@ func (a *artwork) of(album *qobuz.Album) func(context.Context) []byte {
 			return nil
 		}
 		if _, fetched := a.paths[album.ID]; !fetched {
-			a.fetch(ctx, album, a.temporary(album.ID))
+			a.fetchTemporary(ctx, album)
 		}
 		data, err := os.ReadFile(a.paths[album.ID])
 		if err != nil {
@@ -503,16 +507,23 @@ func (a *artwork) of(album *qobuz.Album) func(context.Context) []byte {
 	}
 }
 
-// temporary is where a cover that is not to stay in the folder waits until remove. A cover.jpg
-// there is neither read nor touched for it: it is not this run's.
-func (a *artwork) temporary(albumID string) string {
-	return filepath.Join(a.dir, ".cover-"+naming.Sanitize(albumID)+".jpg")
+// fetchTemporary fetches a cover only to embed it. A cover.jpg in the folder is neither read nor
+// touched for it: it is not this run's.
+func (a *artwork) fetchTemporary(ctx context.Context, album *qobuz.Album) {
+	if a.temporary == "" {
+		dir, err := os.MkdirTemp("", "qoget-covers-")
+		if err != nil {
+			a.d.printf("  cover: %v\n", err)
+			a.paths[album.ID] = ""
+			return
+		}
+		a.temporary = dir
+	}
+	a.fetch(ctx, album, filepath.Join(a.temporary, naming.Sanitize(album.ID)+".jpg"))
 }
 
 func (a *artwork) remove() {
-	for id := range a.paths {
-		_ = os.Remove(a.temporary(id))
-	}
+	_ = os.RemoveAll(a.temporary)
 }
 
 // format is what an album's tracks are asked for in: the quality wanted, lowered to what the
