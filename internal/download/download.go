@@ -158,7 +158,7 @@ func (d *Downloader) Album(ctx context.Context, album *qobuz.Album) (Result, err
 		if !track.Streamable {
 			d.printf("  [%d/%d] %s: not streamable on this account\n", i+1, len(album.Tracks), track.FullTitle())
 			result.Failed++
-			failures = append(failures, fmt.Errorf("%s: %w", track.FullTitle(), qobuz.ErrUnavailable))
+			failures = append(failures, fmt.Errorf("%s: %s: %w", album.FullTitle(), track.FullTitle(), qobuz.ErrUnavailable))
 			continue
 		}
 		rel := d.trackPath(album, track, format, perMedium[track.Medium], naming.Variables{})
@@ -169,7 +169,7 @@ func (d *Downloader) Album(ctx context.Context, album *qobuz.Album) (Result, err
 			names = append(names, rel)
 		}
 		if err != nil {
-			failures = append(failures, fmt.Errorf("%s: %w", rel, err))
+			failures = append(failures, fmt.Errorf("%s: %s: %w", album.FullTitle(), rel, err))
 		}
 	}
 
@@ -199,7 +199,7 @@ func (d *Downloader) TrackByID(ctx context.Context, id string) (Result, error) {
 	album := track.Album
 	format, err := d.format(album)
 	if err != nil {
-		return Result{Failed: 1}, fmt.Errorf("%s: %w", track.FullTitle(), err)
+		return Result{Failed: 1}, fmt.Errorf("%s: %s: %w", album.FullTitle(), track.FullTitle(), err)
 	}
 	dir := filepath.Join(d.opts.Directory, d.folderName(album, format))
 	d.printf("%s - %s (%s) → %s\n", album.Artist, track.FullTitle(), format, dir)
@@ -211,12 +211,10 @@ func (d *Downloader) TrackByID(ctx context.Context, id string) (Result, error) {
 	rel := d.trackPath(album, track, format, album.TrackCount, naming.Variables{})
 	result, err := d.fetchTrack(ctx, track, format, filepath.Join(dir, rel), cover, "", tagsFor(album, track, album.TrackCount))
 	result.Dir = dir
-	if err == nil && result.Failed == 0 {
-		if err := d.opts.History.Add("track", track.ID); err != nil {
-			return result, err
-		}
+	if err != nil {
+		return result, fmt.Errorf("%s: %s: %w", album.FullTitle(), rel, err)
 	}
-	return result, err
+	return result, d.opts.History.Add("track", track.ID)
 }
 
 // PlaylistByID fetches a playlist and downloads it.
@@ -252,18 +250,18 @@ func (d *Downloader) Playlist(ctx context.Context, playlist *qobuz.Playlist) (Re
 			result.Failed++
 			continue
 		}
+		album := track.Album
 		if !track.Streamable {
 			d.printf("  [%d/%d] %s: not streamable on this account\n", i+1, len(playlist.Tracks), track.FullTitle())
 			result.Failed++
-			failures = append(failures, fmt.Errorf("%s: %w", track.FullTitle(), qobuz.ErrUnavailable))
+			failures = append(failures, fmt.Errorf("%s: %s: %w", album.FullTitle(), track.FullTitle(), qobuz.ErrUnavailable))
 			continue
 		}
-		album := track.Album
 		format, err := d.format(album)
 		if err != nil {
 			d.printf("  [%d/%d] %s: %v\n", i+1, len(playlist.Tracks), track.FullTitle(), err)
 			result.Failed++
-			failures = append(failures, fmt.Errorf("%s: %w", track.FullTitle(), err))
+			failures = append(failures, fmt.Errorf("%s: %s: %w", album.FullTitle(), track.FullTitle(), err))
 			continue
 		}
 		extra := naming.Variables{
@@ -282,7 +280,7 @@ func (d *Downloader) Playlist(ctx context.Context, playlist *qobuz.Playlist) (Re
 			names = append(names, rel)
 		}
 		if err != nil {
-			failures = append(failures, fmt.Errorf("%s: %w", rel, err))
+			failures = append(failures, fmt.Errorf("%s: %s: %w", album.FullTitle(), rel, err))
 		}
 	}
 	if !d.opts.NoPlaylistM3U && len(names) > 0 {

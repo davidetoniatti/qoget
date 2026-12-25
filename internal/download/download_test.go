@@ -246,6 +246,60 @@ func TestOneFailingTrackDoesNotAbandonTheAlbum(t *testing.T) {
 	}
 }
 
+// Failures are read in one list at the end of the run, where a track's title says little.
+func TestEveryTrackFailureNamesItsAlbum(t *testing.T) {
+	ctx := context.Background()
+	const id = "abc123def456g"
+	for name, fetch := range map[string]func(*harness, *download.Downloader) error{
+		"album": func(h *harness, d *download.Downloader) error {
+			album, err := h.client.Album(ctx, id)
+			if err != nil {
+				return err
+			}
+			album.Tracks[0].Streamable = false
+			_, err = d.Album(ctx, album)
+			return err
+		},
+		"playlist": func(h *harness, d *download.Downloader) error {
+			playlist, err := h.client.Playlist(ctx, "77")
+			if err != nil {
+				return err
+			}
+			playlist.Tracks[0].Streamable = false
+			playlist.Tracks[1].Album.HiResStreamable = false // refused: less than asked for
+			_, err = d.Playlist(ctx, playlist)
+			return err
+		},
+		"track": func(_ *harness, d *download.Downloader) error {
+			_, err := d.TrackByID(ctx, "900000001")
+			return err
+		},
+		"refused track": func(h *harness, _ *download.Downloader) error {
+			d := h.downloader(t, func(o *download.Options) { o.NoFallback = true; o.Quality = qobuz.FormatHiRes })
+			_, err := d.TrackByID(ctx, "900000001")
+			return err
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			stub := qobuztest.New(firstAlbum())
+			stub.Playlists["77"] = qobuztest.Playlist{ID: "77", Name: "Mix",
+				Tracks: [][2]string{{id, "900000001"}, {id, "900000002"}, {id, "900000001"}}}
+			stub.File = func(url.Values) (int, map[string]any) { return 200, map[string]any{"format_id": 7} }
+			h := start(t, stub, qobuz.Options{})
+
+			err := fetch(h, h.downloader(t, func(o *download.Options) { o.NoFallback = true; o.Quality = qobuz.FormatFLAC96 }))
+			if err == nil {
+				t.Fatal("nothing failed")
+			}
+			for line := range strings.Lines(err.Error()) {
+				if !strings.Contains(line, "First Album") || !strings.Contains(line, "Track") {
+					t.Errorf("%q does not name both the track and its album", line)
+				}
+			}
+		})
+	}
+}
+
 // A file that could not be tagged is not a finished track: left on disk, the next run would
 // take it for one and record the album as complete.
 func TestATrackThatCannotBeTaggedIsNotKept(t *testing.T) {
