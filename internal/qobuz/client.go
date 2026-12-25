@@ -161,6 +161,7 @@ func New(opts Options) *Client {
 	streamTimeout := orDuration(opts.StreamTimeout, defaultTimeout)
 	c.http = &http.Client{Timeout: orDuration(opts.Timeout, defaultTimeout)}
 	c.stream = &http.Client{Transport: &http.Transport{
+		Proxy:                 http.ProxyFromEnvironment,
 		DialContext:           (&net.Dialer{Timeout: streamTimeout}).DialContext,
 		TLSHandshakeTimeout:   streamTimeout,
 		ResponseHeaderTimeout: streamTimeout,
