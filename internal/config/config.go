@@ -131,6 +131,20 @@ func Save(path string, cfg *Config) error {
 	return nil
 }
 
+// BackUp copies the file at path to the same name plus .bak, as readable by the owner only as
+// what Save writes, and returns that name.
+func BackUp(path string) (string, error) {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return "", fmt.Errorf("config: %w", err)
+	}
+	backup := path + ".bak"
+	if err := write(backup, data); err != nil {
+		return "", fmt.Errorf("config: %w", err)
+	}
+	return backup, nil
+}
+
 // write replaces the file at path, or the one a link there points at. The new one is made
 // beside it and renamed over it: the token never enters a file others may read or have open,
 // and an interruption leaves the old one whole.

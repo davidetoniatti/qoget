@@ -155,7 +155,7 @@ qoget config show                       # token redacted
 qoget config set quality flac-24-96
 qoget config set directory ~/Music/Qobuz
 qoget config set embed_art true
-qoget config reset                      # defaults, token kept
+qoget config reset                      # defaults, token kept (a broken file goes to config.json.bak)
 ```
 
 Keys: `auth_token`, `directory`, `quality`, `limit`, `folder_format`, `track_format`,

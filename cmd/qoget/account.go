@@ -163,7 +163,7 @@ const configHelp = `Usage: qoget config <show|path|set KEY VALUE|reset>
   show             print the settings (token hidden)
   path             print where the settings file is
   set KEY VALUE    change one setting
-  reset            write the defaults, keeping the token
+  reset            write the defaults, keeping the token (a broken file is kept as .bak)
 
 Keys: %s
 
@@ -177,11 +177,25 @@ func (env *environment) configure(args []string) error {
 		fmt.Fprint(env.stdout, help)
 		return nil
 	}
+	if args[0] == "path" {
+		fmt.Fprintln(env.stdout, env.configPath)
+		return nil
+	}
 	load := config.LoadFile
 	if args[0] == "show" {
 		load = config.Load
 	}
 	cfg, err := load(env.configPath)
+	var unread *os.PathError
+	if err != nil && args[0] == "reset" && !errors.As(err, &unread) {
+		// The file was read but makes no sense: the token in it, if any, is for the user to recover.
+		backup, backupErr := config.BackUp(env.configPath)
+		if backupErr != nil {
+			return backupErr
+		}
+		fmt.Fprintf(env.stdout, "%v\nthe broken file, with any token it holds, is kept as %s\n", err, backup)
+		cfg, err = config.Default(), nil
+	}
 	if err != nil {
 		return err
 	}
@@ -193,9 +207,6 @@ func (env *environment) configure(args []string) error {
 		}
 		fmt.Fprintln(env.stdout, string(data))
 		fmt.Fprintf(env.stdout, "\n%s\n", env.configPath)
-		return nil
-	case "path":
-		fmt.Fprintln(env.stdout, env.configPath)
 		return nil
 	case "set":
 		if len(args) != 3 {
