@@ -82,6 +82,11 @@ type Client struct {
 	attempts     int
 	retryWait    time.Duration
 
+	// serviceDown and imagesDown are set while the API and the streams, or the image host, are
+	// failing, as retry explains. Apart, so that neither host is judged by the other.
+	serviceDown bool
+	imagesDown  bool
+
 	// appID and secrets are read out of the player bundle. secret is the index of the one
 	// that last signed successfully: secrets are tried in turn, and remembering the winner
 	// keeps every later track from repeating the failures.
@@ -111,7 +116,8 @@ type Options struct {
 	StallTimeout  time.Duration
 
 	// Attempts is how many times one file or cover is fetched, or one catalogue call made, before
-	// giving up, and RetryWait the wait after the first failure; each later wait doubles.
+	// giving up, and RetryWait the wait after the first failure; each later wait doubles. After
+	// giving up, further calls are made once each until one succeeds.
 	Attempts  int
 	RetryWait time.Duration
 
@@ -487,10 +493,11 @@ func ParseCoverSize(s string) (CoverSize, error) {
 // The API publishes a 600px cover but serves larger ones under undocumented names; the one
 // asked for is tried first, falling back to the published URL, so relying on the
 // undocumented convention never leaves us worse off than not knowing about it. Each is
-// repeated through a passing failure, like a track.
+// repeated through a passing failure, like a track, unless the first has already used up the
+// attempts: the published one then gets a single one.
 func (c *Client) SaveImage(ctx context.Context, url string, size CoverSize, path string) error {
 	save := func(url string) error {
-		return c.retry(ctx, func() error { return c.Download(ctx, url, path, nil) })
+		return c.retry(ctx, &c.imagesDown, func() error { return c.Download(ctx, url, path, nil) })
 	}
 	if size != CoverLarge {
 		if larger := strings.Replace(url, "_600.jpg", "_"+string(size)+".jpg", 1); larger != url {
@@ -555,9 +562,13 @@ func (p *progressWriter) Write(b []byte) (int, error) {
 	return n, err
 }
 
+func (c *Client) hasBundle() bool {
+	return c.appID != "" && len(c.secrets) > 0
+}
+
 // ensureBundle reads the app id and secrets from the player, once.
 func (c *Client) ensureBundle(ctx context.Context) error {
-	if c.appID != "" && len(c.secrets) > 0 {
+	if c.hasBundle() {
 		return nil
 	}
 
@@ -572,7 +583,7 @@ func (c *Client) ensureBundle(ctx context.Context) error {
 // get calls the catalogue and decodes the response into out, repeating a call that failed in
 // passing.
 func (c *Client) get(ctx context.Context, path string, query url.Values, out any) error {
-	return c.retry(ctx, func() error { return c.getOnce(ctx, path, query, out) })
+	return c.retry(ctx, &c.serviceDown, func() error { return c.getOnce(ctx, path, query, out) })
 }
 
 // getOnce is get without the repeating, for a stream URL: Fetch repeats that together with the

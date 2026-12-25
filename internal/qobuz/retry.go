@@ -12,14 +12,29 @@ import (
 
 // retry calls try until it succeeds, fails in a way another attempt cannot fix, or has had
 // its attempts. It stops as soon as the caller's context ends, in the wait too.
-func (c *Client) retry(ctx context.Context, try func() error) error {
-	wait := c.retryWait
+//
+// down belongs to the host being asked. It is set once every attempt has failed in passing, and
+// leaves the calls after that a single attempt each until one succeeds: otherwise the waits of
+// a long discography would add up to hours while the host is down.
+func (c *Client) retry(ctx context.Context, down *bool, try func() error) error {
+	attempts, wait := c.attempts, c.retryWait
+	if *down {
+		attempts = 1
+	}
 	for attempt := 1; ; attempt++ {
 		err := try()
-		if err == nil || ctx.Err() != nil || !worthRepeating(err) {
+		if err == nil {
+			*down = false
+			return nil
+		}
+		if ctx.Err() != nil || !worthRepeating(err) {
 			return err
 		}
-		if attempt >= c.attempts {
+		if attempt >= attempts {
+			*down = true
+			if attempt == 1 {
+				return err
+			}
 			return fmt.Errorf("gave up after %d attempts: %w", attempt, err)
 		}
 		select {

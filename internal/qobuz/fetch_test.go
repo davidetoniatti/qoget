@@ -380,3 +380,76 @@ func TestSaveImageRepeatsAPassingFailure(t *testing.T) {
 		})
 	}
 }
+
+// With the service down every album of a discography would wait through its own attempts. Once
+// one operation has spent them the next ones ask once, until something works again; the image
+// host is judged apart. A single attempt is not enough to settle for a lower quality.
+func TestALastingFailureIsWaitedOutOnce(t *testing.T) {
+	const larger, published = "/1_max.jpg", "/1_600.jpg"
+	var requested []string
+	var failing map[string]bool
+	var server *httptest.Server
+	server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		name := r.URL.Path
+		if name == "/track/getFileUrl" {
+			name = r.URL.Query().Get("format_id")
+		}
+		requested = append(requested, name)
+		if failing[name] {
+			refuse(w, http.StatusServiceUnavailable)
+			return
+		}
+		qobuztest.WriteJSON(w, http.StatusOK, map[string]any{
+			"id": "1", "tracks": map[string]any{"items": []any{map[string]any{"id": "1"}}},
+			"url": server.URL + "/stream", "format_id": qobuztest.MustAtoi("0" + r.URL.Query().Get("format_id")),
+		})
+	}))
+	t.Cleanup(server.Close)
+	client := qobuz.New(qobuz.Options{
+		APIURL: server.URL, AuthToken: "token", AppID: "798273057", Secrets: []string{"s"},
+		RetryWait: time.Millisecond,
+	})
+	path := filepath.Join(t.TempDir(), "file")
+
+	album := func() error { _, err := client.Album(context.Background(), "1"); return err }
+	track := func() error {
+		_, err := client.Fetch(context.Background(), "1", qobuz.FormatHiRes, path, nil)
+		return err
+	}
+	cover := func() error {
+		return client.SaveImage(context.Background(), server.URL+published, qobuz.CoverMax, path)
+	}
+
+	for i, step := range []struct {
+		name    string
+		call    func() error
+		failing []string
+		want    []string
+		wantErr bool
+	}{
+		{"cover, images down", cover, []string{larger, published}, []string{larger, larger, larger, published}, true},
+		{"cover, images still down", cover, []string{larger, published}, []string{larger, published}, true},
+		{"album, service down", album, []string{"/album/get"}, slices.Repeat([]string{"/album/get"}, 3), true},
+		{"album, service still down", album, []string{"/album/get"}, []string{"/album/get"}, true},
+		{"track, service still down", track, []string{"27"}, []string{"27"}, true},
+		{"cover, images back", cover, nil, []string{larger}, false},
+		{"cover, a passing failure", cover, []string{larger}, []string{larger, larger, larger, published}, false},
+		{"album, not helped by the images", album, []string{"/album/get"}, []string{"/album/get"}, true},
+		{"album, service back", album, nil, []string{"/album/get"}, false},
+		{"track, one quality failing", track, []string{"27"}, []string{"27", "27", "27", "7", "/stream"}, false},
+		{"track, the same for the next", track, []string{"27"}, []string{"27", "27", "27", "7", "/stream"}, false},
+		{"track, every quality failing", track, []string{"27", "7", "6"}, []string{"27", "27", "27", "7", "7", "7", "6", "6", "6"}, true},
+		{"track, still failing", track, []string{"27", "7", "6"}, []string{"27"}, true},
+	} {
+		requested, failing = nil, map[string]bool{}
+		for _, name := range step.failing {
+			failing[name] = true
+		}
+		if err := step.call(); (err != nil) != step.wantErr {
+			t.Errorf("%d %s: error = %v, want one: %v", i, step.name, err, step.wantErr)
+		}
+		if !slices.Equal(requested, step.want) {
+			t.Errorf("%d %s: requested %v, want %v", i, step.name, requested, step.want)
+		}
+	}
+}
