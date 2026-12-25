@@ -511,6 +511,51 @@ func TestPlaylistIsOneFlatFolderWithAnM3U(t *testing.T) {
 	}
 }
 
+// A track read on its own brings its album without the listing, and still has to come out as
+// the album download would write it: {tracktotal} and TRACKTOTAL count the disc.
+func TestATrackOfAMultiDiscAlbumMatchesTheAlbumDownload(t *testing.T) {
+	stub := qobuztest.New(boxSet())
+	stub.Playlists["77"] = qobuztest.Playlist{ID: "77", Name: "Mix", Tracks: [][2]string{{"box", "1"}, {"box", "3"}}}
+	h := start(t, stub, qobuz.Options{})
+	template := func(o *download.Options) { o.TrackFormat = "{tracknumber} of {tracktotal}" }
+
+	d := h.downloader(t, template)
+	if _, err := d.PlaylistByID(context.Background(), "77"); err != nil {
+		t.Fatal(err)
+	}
+	for _, id := range []string{"1", "3"} {
+		if _, err := d.TrackByID(context.Background(), id); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got := stub.Count("/api.json/0.2/album/get"); got != 1 {
+		t.Errorf("the album was read %d times, want 1", got)
+	}
+	if total := comments(t, filepath.Join(h.dir, "Mix", "01 of 2.flac"))["TRACKTOTAL"]; total != "2" {
+		t.Errorf("TRACKTOTAL = %q in the playlist, want the disc's 2", total)
+	}
+
+	result, err := d.AlbumByID(context.Background(), "box")
+	if err != nil || result.Skipped != 2 || result.Downloaded != 1 {
+		t.Errorf("album = %+v, %v; want the two tracks found on disk", result, err)
+	}
+	if total := comments(t, filepath.Join(result.Dir, "Disc 2", "01 of 1.flac"))["TRACKTOTAL"]; total != "1" {
+		t.Errorf("TRACKTOTAL = %q for the single track, want the disc's 1", total)
+	}
+
+	// An album that cannot be read is no reason to go without the track.
+	unlisted := boxSet()
+	unlisted.OmitListing = true
+	h = start(t, qobuztest.New(unlisted), qobuz.Options{})
+	result, err = h.downloader(t, template).TrackByID(context.Background(), "3")
+	if err != nil || result.Downloaded != 1 {
+		t.Fatalf("without the listing: %+v, %v", result, err)
+	}
+	if total := comments(t, filepath.Join(result.Dir, "Disc 2", "01 of 3.flac"))["TRACKTOTAL"]; total != "3" {
+		t.Errorf("TRACKTOTAL = %q without the listing, want the album's 3", total)
+	}
+}
+
 func TestArtistDiscographyCanBeAlbumsOnly(t *testing.T) {
 	ep := firstAlbum()
 	ep.ID, ep.Title, ep.ReleaseType = "ep", "Short Release", "epmini"

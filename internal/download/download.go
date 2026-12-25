@@ -75,6 +75,9 @@ type Downloader struct {
 	// which is what tells a track met again from another one that the templates give the same
 	// name. A track that failed holds no name.
 	given map[string]string
+
+	// totals holds the trackTotals of each album read in this run, nil for one that could not be.
+	totals map[string]map[int]int
 }
 
 // errNameTaken names {tracknumber} because it is the one variable that differs for every
@@ -96,7 +99,7 @@ func New(opts Options) (*Downloader, error) {
 	if opts.CoverSize == "" {
 		opts.CoverSize = qobuz.CoverMax
 	}
-	return &Downloader{opts: opts, given: map[string]string{}}, nil
+	return &Downloader{opts: opts, given: map[string]string{}, totals: map[string]map[int]int{}}, nil
 }
 
 // Result is what one download did.
@@ -150,6 +153,7 @@ func (d *Downloader) Album(ctx context.Context, album *qobuz.Album) (Result, err
 	var failures []error
 	var names []string
 	perMedium := trackTotals(album)
+	d.totals[album.ID] = perMedium
 	for i := range album.Tracks {
 		track := &album.Tracks[i]
 		if err := ctx.Err(); err != nil {
@@ -208,8 +212,9 @@ func (d *Downloader) TrackByID(ctx context.Context, id string) (Result, error) {
 	}
 	cover := d.cover(ctx, album, dir, !d.opts.NoCover)
 
-	rel := d.trackPath(album, track, format, album.TrackCount, naming.Variables{})
-	result, err := d.fetchTrack(ctx, track, format, filepath.Join(dir, rel), cover, "", tagsFor(album, track, album.TrackCount))
+	total := d.trackTotal(ctx, album, track)
+	rel := d.trackPath(album, track, format, total, naming.Variables{})
+	result, err := d.fetchTrack(ctx, track, format, filepath.Join(dir, rel), cover, "", tagsFor(album, track, total))
 	result.Dir = dir
 	if err != nil {
 		return result, fmt.Errorf("%s: %s: %w", album.FullTitle(), rel, err)
@@ -269,12 +274,13 @@ func (d *Downloader) Playlist(ctx context.Context, playlist *qobuz.Playlist) (Re
 			"playlistindex": naming.Number(i+1, len(playlist.Tracks)),
 			"tracknumber":   naming.Number(i+1, len(playlist.Tracks)),
 		}
-		rel := d.trackPath(album, track, format, album.TrackCount, extra)
+		total := d.trackTotal(ctx, album, track)
+		rel := d.trackPath(album, track, format, total, extra)
 
 		// Never kept: the folder holds tracks from many albums and has no cover of its own.
 		cover := d.cover(ctx, album, dir, false)
 		outcome, err := d.fetchTrack(ctx, track, format, filepath.Join(dir, rel), cover,
-			fmt.Sprintf("[%d/%d]", i+1, len(playlist.Tracks)), tagsFor(album, track, album.TrackCount))
+			fmt.Sprintf("[%d/%d]", i+1, len(playlist.Tracks)), tagsFor(album, track, total))
 		result.Add(outcome)
 		if outcome.Failed == 0 && !slices.Contains(names, rel) {
 			names = append(names, rel)
@@ -568,6 +574,23 @@ func trackTotals(album *qobuz.Album) map[int]int {
 		totals[track.Medium]++
 	}
 	return totals
+}
+
+// trackTotal is the trackTotals count for a track read on its own, whose album comes without
+// its listing. On a multi-disc album that is worth a request, so that the track is named and
+// tagged as a download of the album would; failing that, it is the whole album's count.
+func (d *Downloader) trackTotal(ctx context.Context, album *qobuz.Album, track *qobuz.Track) int {
+	if album.MediaCount <= 1 {
+		return album.TrackCount
+	}
+	totals, read := d.totals[album.ID]
+	if !read {
+		if full, err := d.opts.Client.Album(ctx, album.ID); err == nil {
+			totals = trackTotals(full)
+		}
+		d.totals[album.ID] = totals
+	}
+	return cmp.Or(totals[track.Medium], album.TrackCount)
 }
 
 // writeM3U lists the given files, relative to the playlist's own folder.
