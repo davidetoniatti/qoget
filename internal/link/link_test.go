@@ -25,6 +25,16 @@ func TestParse(t *testing.T) {
 		{"https://www.qobuz.com/it-it/track/200000001", link.Link{Kind: link.Track, ID: "200000001"}},
 		{"https://open.qobuz.com/playlist/3000002", link.Link{Kind: link.Playlist, ID: "3000002"}},
 		{"https://www.qobuz.com/it-it/playlist/some-playlist/3000001", link.Link{Kind: link.Playlist, ID: "3000001"}},
+		{"https://www.qobuz.com/us-en/interpreter/some-artist/123456/page/2", link.Link{Kind: link.Artist, ID: "123456"}},
+		{"https://www.qobuz.com/us-en/interpreter/some-artist/download-streaming-albums/123456/page/3/", link.Link{Kind: link.Artist, ID: "123456"}},
+		{"https://www.qobuz.com/us-en/label/some-label/download-streaming-albums/7890/page/2", link.Link{Kind: link.Label, ID: "7890"}},
+		{"https://www.qobuz.com/it-it/album/some-album/abcdefghijklm/page/2", link.Link{Kind: link.Album, ID: "abcdefghijklm"}},
+		{"https://www.qobuz.com/it-it/playlist/some-playlist/3000001/page/2", link.Link{Kind: link.Playlist, ID: "3000001"}},
+		{"https://open.qobuz.com/artist/123456/page/2", link.Link{Kind: link.Artist, ID: "123456"}},
+		// Without an id the slug stands in for it, as it does without the suffix; never the page number.
+		{"https://www.qobuz.com/us-en/label/some-label/page/2", link.Link{Kind: link.Label, ID: "some-label"}},
+		// An artist whose slug is "page" is not a page number.
+		{"https://www.qobuz.com/it-it/interpreter/page/123456", link.Link{Kind: link.Artist, ID: "123456"}},
 		{"album:abcdefghijklm", link.Link{Kind: link.Album, ID: "abcdefghijklm"}},
 		{"track:200000001", link.Link{Kind: link.Track, ID: "200000001"}},
 	} {

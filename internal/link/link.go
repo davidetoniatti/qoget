@@ -88,6 +88,12 @@ func Parse(raw string) (Link, error) {
 		return Link{}, fmt.Errorf("link: %s is not an album, track, artist, label or playlist", raw)
 	}
 
+	// The store appends /page/N to long listings. With fewer than four parts "page" is the
+	// slug and the number after it the id.
+	if n := len(parts); n >= 4 && parts[n-2] == "page" {
+		parts = parts[:n-2]
+	}
+
 	// The id is the last segment; the store puts a slug before it, the player does not.
 	return withID(kind, parts[len(parts)-1])
 }
