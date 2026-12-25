@@ -94,11 +94,15 @@ func TestConfigResetSaysWhetherATokenWasKept(t *testing.T) {
 }
 
 // A file that is not JSON must not stand in the way of the commands that repair it, and
-// what it held, maybe the token, is kept.
+// what it held, maybe the token, is kept, beside any backup already there.
 func TestConfigRepairsABrokenFile(t *testing.T) {
 	env, out := testEnvironment(t, strings.NewReader(""))
 	broken := `{"auth_token":"FILETOKEN",`
 	if err := os.WriteFile(env.configPath, []byte(broken), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	earlier := env.configPath + ".bak"
+	if err := os.WriteFile(earlier, []byte("a good copy"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	if err := env.configure([]string{"path"}); err != nil || out.String() != env.configPath+"\n" {
@@ -109,14 +113,17 @@ func TestConfigRepairsABrokenFile(t *testing.T) {
 	if err := env.configure([]string{"reset"}); err != nil {
 		t.Fatal(err)
 	}
-	backup := env.configPath + ".bak"
+	if data, err := os.ReadFile(earlier); err != nil || string(data) != "a good copy" {
+		t.Errorf("the backup that was there now holds %q, %v", data, err)
+	}
+	backup := earlier + ".2"
 	if data, err := os.ReadFile(backup); err != nil || string(data) != broken {
 		t.Errorf("the broken file was not kept: %q, %v", data, err)
 	}
 	if info, err := os.Stat(backup); err == nil && runtime.GOOS != "windows" && info.Mode().Perm() != 0o600 {
 		t.Errorf("mode of the kept file = %o, want 600", info.Mode().Perm())
 	}
-	if !strings.Contains(out.String(), backup) || strings.Contains(out.String(), "token kept") {
+	if !strings.Contains(out.String(), backup+"\n") || strings.Contains(out.String(), "token kept") {
 		t.Errorf("reset does not say where the broken file went: %q", out)
 	}
 	if cfg, err := config.LoadFile(env.configPath); err != nil || *cfg != *config.Default() {

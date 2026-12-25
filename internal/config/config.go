@@ -139,15 +139,25 @@ func Save(path string, cfg *Config) error {
 }
 
 // BackUp copies the file at path to the same name plus .bak, as readable by the owner only as
-// what Save writes, and returns that name.
+// what Save writes, and returns the name it used: a backup already there may be the good one,
+// so it is kept and the new one is numbered.
 func BackUp(path string) (string, error) {
 	data, err := os.ReadFile(path)
 	if err != nil {
 		return "", fmt.Errorf("config: %w", err)
 	}
 	backup := path + ".bak"
-	if err := write(backup, data); err != nil {
+	f, err := os.OpenFile(backup, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+	for n := 2; errors.Is(err, os.ErrExist); n++ {
+		backup = fmt.Sprintf("%s.bak.%d", path, n)
+		f, err = os.OpenFile(backup, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+	}
+	if err != nil {
 		return "", fmt.Errorf("config: %w", err)
+	}
+	_, err = f.Write(data)
+	if err = errors.Join(err, f.Close()); err != nil {
+		return "", fmt.Errorf("config: %w", errors.Join(err, os.Remove(backup)))
 	}
 	return backup, nil
 }
