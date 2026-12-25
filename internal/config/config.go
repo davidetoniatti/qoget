@@ -14,6 +14,7 @@ import (
 	"strings"
 
 	"github.com/davidetoniatti/qoget/internal/naming"
+	"github.com/davidetoniatti/qoget/internal/qobuz"
 )
 
 // Config is the settings file. Field names are the keys `qoget config set` accepts.
@@ -181,10 +182,22 @@ func Keys() []string {
 var setters = map[string]func(*Config, string) error{
 	"auth_token":    func(c *Config, v string) error { c.AuthToken = v; return nil },
 	"directory":     func(c *Config, v string) error { c.Directory = v; return nil },
-	"quality":       func(c *Config, v string) error { c.Quality = v; return nil },
 	"folder_format": func(c *Config, v string) error { c.FolderFormat = v; return nil },
 	"track_format":  func(c *Config, v string) error { c.TrackFormat = v; return nil },
-	"cover_size":    func(c *Config, v string) error { c.CoverSize = v; return nil },
+	"quality": func(c *Config, v string) error {
+		if _, err := qobuz.ParseFormat(v); err != nil {
+			return err
+		}
+		c.Quality = v
+		return nil
+	},
+	"cover_size": func(c *Config, v string) error {
+		if _, err := qobuz.ParseCoverSize(v); err != nil {
+			return err
+		}
+		c.CoverSize = v
+		return nil
+	},
 	"limit": func(c *Config, v string) error {
 		n, err := strconv.Atoi(v)
 		if err != nil || n <= 0 {

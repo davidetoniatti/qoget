@@ -129,9 +129,12 @@ func TestSaveReplacesAnExistingFile(t *testing.T) {
 
 func TestSetRefusesBadValues(t *testing.T) {
 	cfg := config.Default()
-	for key, value := range map[string]string{"limit": "zero", "embed_art": "maybe", "nonsense": "x"} {
+	for key, value := range map[string]string{"limit": "zero", "embed_art": "maybe", "quality": "flac24", "cover_size": "huge", "nonsense": "x"} {
 		if err := cfg.Set(key, value); err == nil {
 			t.Errorf("Set(%q, %q) should have failed", key, value)
 		}
+	}
+	if *cfg != *config.Default() {
+		t.Errorf("a refused value was kept: %+v", cfg)
 	}
 }
