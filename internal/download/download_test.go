@@ -7,14 +7,10 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
-	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
-
-	"github.com/go-flac/flacvorbis"
-	"github.com/go-flac/go-flac"
 
 	"github.com/davidetoniatti/qoget/internal/download"
 	"github.com/davidetoniatti/qoget/internal/history"
@@ -72,34 +68,14 @@ func (h *harness) downloader(t *testing.T, mutate func(*download.Options)) *down
 
 func comments(t *testing.T, path string) map[string]string {
 	t.Helper()
-	f, err := flac.ParseFile(path)
-	if err != nil {
-		t.Fatalf("parse %s: %v", path, err)
-	}
-	fields := map[string]string{}
-	for _, block := range f.Meta {
-		if block.Type != flac.VorbisComment {
-			continue
-		}
-		c, err := flacvorbis.ParseFromMetaDataBlock(*block)
-		if err != nil {
-			t.Fatal(err)
-		}
-		for _, line := range c.Comments {
-			k, v, _ := strings.Cut(line, "=")
-			fields[k] = v
-		}
-	}
+	_, fields, _ := qobuztest.ReadFLAC(t, path)
 	return fields
 }
 
 func hasPicture(t *testing.T, path string) bool {
 	t.Helper()
-	f, err := flac.ParseFile(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return slices.ContainsFunc(f.Meta, func(b *flac.MetaDataBlock) bool { return b.Type == flac.Picture })
+	_, _, pictures := qobuztest.ReadFLAC(t, path)
+	return len(pictures) > 0
 }
 
 // The whole point: an album URL becomes a folder of tagged files with a cover.

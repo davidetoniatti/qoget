@@ -30,12 +30,12 @@ func (c *Client) User(ctx context.Context) (*User, error) {
 		ID           flexString `json:"id"`
 		Email        string     `json:"email"`
 		DisplayName  string     `json:"display_name"`
-		Subscription *struct {
+		Subscription struct {
 			Offer    string `json:"offer"`
 			EndDate  string `json:"end_date"`
 			Canceled bool   `json:"is_canceled"`
 		} `json:"subscription"`
-		Credential *struct {
+		Credential struct {
 			Label       string `json:"label"`
 			Description string `json:"description"`
 		} `json:"credential"`
@@ -43,20 +43,15 @@ func (c *Client) User(ctx context.Context) (*User, error) {
 	if err := c.get(ctx, "user/get", url.Values{}, &response); err != nil {
 		return nil, err
 	}
-	user := &User{
+	return &User{
 		ID:          string(response.ID),
 		Email:       response.Email,
 		DisplayName: response.DisplayName,
-	}
-	if response.Subscription != nil {
-		user.Offer = response.Subscription.Offer
-		user.EndDate = response.Subscription.EndDate
-		user.Canceled = response.Subscription.Canceled
-	}
-	if response.Credential != nil {
-		user.Credential = cmp.Or(response.Credential.Description, response.Credential.Label)
-	}
-	return user, nil
+		Offer:       response.Subscription.Offer,
+		EndDate:     response.Subscription.EndDate,
+		Canceled:    response.Subscription.Canceled,
+		Credential:  cmp.Or(response.Credential.Description, response.Credential.Label),
+	}, nil
 }
 
 // Track returns one track with the album it belongs to.
@@ -77,19 +72,12 @@ func (c *Client) Track(ctx context.Context, id string) (*Track, error) {
 
 // SearchTracks returns tracks matching a free-text query, each with its album.
 func (c *Client) SearchTracks(ctx context.Context, query string, limit int) ([]Track, error) {
-	if limit <= 0 {
-		limit = 10
-	}
 	var response struct {
 		Tracks struct {
 			Items []trackJSON `json:"items"`
 		} `json:"tracks"`
 	}
-	if err := c.get(ctx, "track/search", url.Values{
-		"query":  {query},
-		"limit":  {strconv.Itoa(limit)},
-		"offset": {"0"},
-	}, &response); err != nil {
+	if err := c.search(ctx, "track", query, limit, &response); err != nil {
 		return nil, err
 	}
 	tracks := make([]Track, 0, len(response.Tracks.Items))
@@ -112,44 +100,45 @@ type Artist struct {
 
 // Artist returns an artist and their whole discography, paging through it.
 func (c *Client) Artist(ctx context.Context, id string) (*Artist, error) {
-	artist := &Artist{ID: id}
+	name, albums, err := c.discography(ctx, "artist", id)
+	if err != nil {
+		return nil, err
+	}
+	return &Artist{ID: id, Name: name, Albums: albums}, nil
+}
+
+// discography reads the name of an artist or a label and every album under it.
+func (c *Client) discography(ctx context.Context, kind, id string) (name string, albums []Album, err error) {
 	for offset := 0; ; offset += pageLimit {
 		var response struct {
 			Name   string `json:"name"`
-			Albums *struct {
+			Albums struct {
 				Total int         `json:"total"`
 				Items []albumJSON `json:"items"`
 			} `json:"albums"`
 		}
-		if err := c.get(ctx, "artist/get", url.Values{
-			"artist_id": {id},
-			"extra":     {"albums"},
-			"limit":     {strconv.Itoa(pageLimit)},
-			"offset":    {strconv.Itoa(offset)},
+		if err := c.get(ctx, kind+"/get", url.Values{
+			kind + "_id": {id},
+			"extra":      {"albums"},
+			"limit":      {strconv.Itoa(pageLimit)},
+			"offset":     {strconv.Itoa(offset)},
 		}, &response); err != nil {
-			return nil, err
+			return "", nil, err
 		}
-		artist.Name = cmp.Or(artist.Name, response.Name)
-		if response.Albums == nil {
-			break
-		}
+		name = cmp.Or(name, response.Name)
 		for _, item := range response.Albums.Items {
 			if item.ID != "" {
-				artist.Albums = append(artist.Albums, item.album())
+				albums = append(albums, item.album())
 			}
 		}
 		if len(response.Albums.Items) == 0 || offset+len(response.Albums.Items) >= response.Albums.Total {
-			break
+			return name, albums, nil
 		}
 	}
-	return artist, nil
 }
 
 // SearchArtists returns artists matching a free-text query, without their albums.
 func (c *Client) SearchArtists(ctx context.Context, query string, limit int) ([]Artist, error) {
-	if limit <= 0 {
-		limit = 10
-	}
 	var response struct {
 		Artists struct {
 			Items []struct {
@@ -158,11 +147,7 @@ func (c *Client) SearchArtists(ctx context.Context, query string, limit int) ([]
 			} `json:"items"`
 		} `json:"artists"`
 	}
-	if err := c.get(ctx, "artist/search", url.Values{
-		"query":  {query},
-		"limit":  {strconv.Itoa(limit)},
-		"offset": {"0"},
-	}, &response); err != nil {
+	if err := c.search(ctx, "artist", query, limit, &response); err != nil {
 		return nil, err
 	}
 	artists := make([]Artist, 0, len(response.Artists.Items))
@@ -182,37 +167,11 @@ type Label struct {
 
 // Label returns a label and its whole catalogue, paging through it.
 func (c *Client) Label(ctx context.Context, id string) (*Label, error) {
-	label := &Label{}
-	for offset := 0; ; offset += pageLimit {
-		var response struct {
-			Name   string `json:"name"`
-			Albums *struct {
-				Total int         `json:"total"`
-				Items []albumJSON `json:"items"`
-			} `json:"albums"`
-		}
-		if err := c.get(ctx, "label/get", url.Values{
-			"label_id": {id},
-			"extra":    {"albums"},
-			"limit":    {strconv.Itoa(pageLimit)},
-			"offset":   {strconv.Itoa(offset)},
-		}, &response); err != nil {
-			return nil, err
-		}
-		label.Name = cmp.Or(label.Name, response.Name)
-		if response.Albums == nil {
-			break
-		}
-		for _, item := range response.Albums.Items {
-			if item.ID != "" {
-				label.Albums = append(label.Albums, item.album())
-			}
-		}
-		if len(response.Albums.Items) == 0 || offset+len(response.Albums.Items) >= response.Albums.Total {
-			break
-		}
+	name, albums, err := c.discography(ctx, "label", id)
+	if err != nil {
+		return nil, err
 	}
-	return label, nil
+	return &Label{Name: name, Albums: albums}, nil
 }
 
 // Playlist is a Qobuz playlist with its tracks in playlist order, each carrying its album.
@@ -229,8 +188,8 @@ func (c *Client) Playlist(ctx context.Context, id string) (*Playlist, error) {
 	for offset := 0; ; offset += pageLimit {
 		var response struct {
 			Name   string `json:"name"`
-			Owner  *named `json:"owner"`
-			Tracks *struct {
+			Owner  named  `json:"owner"`
+			Tracks struct {
 				Total int         `json:"total"`
 				Items []trackJSON `json:"items"`
 			} `json:"tracks"`
@@ -244,10 +203,7 @@ func (c *Client) Playlist(ctx context.Context, id string) (*Playlist, error) {
 			return nil, err
 		}
 		playlist.Name = cmp.Or(playlist.Name, response.Name)
-		playlist.Owner = cmp.Or(playlist.Owner, response.Owner.name())
-		if response.Tracks == nil {
-			break
-		}
+		playlist.Owner = cmp.Or(playlist.Owner, response.Owner.Name)
 		for _, item := range response.Tracks.Items {
 			if item.ID != "" {
 				playlist.Tracks = append(playlist.Tracks, item.track())
@@ -262,29 +218,22 @@ func (c *Client) Playlist(ctx context.Context, id string) (*Playlist, error) {
 
 // SearchPlaylists returns playlists matching a free-text query, without their tracks.
 func (c *Client) SearchPlaylists(ctx context.Context, query string, limit int) ([]Playlist, error) {
-	if limit <= 0 {
-		limit = 10
-	}
 	var response struct {
 		Playlists struct {
 			Items []struct {
 				ID    flexString `json:"id"`
 				Name  string     `json:"name"`
-				Owner *named     `json:"owner"`
+				Owner named      `json:"owner"`
 			} `json:"items"`
 		} `json:"playlists"`
 	}
-	if err := c.get(ctx, "playlist/search", url.Values{
-		"query":  {query},
-		"limit":  {strconv.Itoa(limit)},
-		"offset": {"0"},
-	}, &response); err != nil {
+	if err := c.search(ctx, "playlist", query, limit, &response); err != nil {
 		return nil, err
 	}
 	playlists := make([]Playlist, 0, len(response.Playlists.Items))
 	for _, item := range response.Playlists.Items {
 		if item.ID != "" {
-			playlists = append(playlists, Playlist{ID: string(item.ID), Name: item.Name, Owner: item.Owner.name()})
+			playlists = append(playlists, Playlist{ID: string(item.ID), Name: item.Name, Owner: item.Owner.Name})
 		}
 	}
 	return playlists, nil

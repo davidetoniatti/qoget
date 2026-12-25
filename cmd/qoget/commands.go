@@ -46,21 +46,7 @@ func (env *environment) download(ctx context.Context, args []string) error {
 	if err != nil {
 		return err
 	}
-	var total download.Result
-	var failures []error
-	for _, l := range links {
-		result, err := s.fetch(ctx, l)
-		total.Downloaded += result.Downloaded
-		total.Skipped += result.Skipped
-		total.Failed += result.Failed
-		if err != nil {
-			failures = append(failures, fmt.Errorf("%s %s: %w", l.Kind, l.ID, err))
-		}
-		if ctx.Err() != nil {
-			break
-		}
-	}
-	return report(env.stdout, total, errors.Join(failures...))
+	return s.fetchAll(ctx, env.stdout, links)
 }
 
 // fetch downloads whatever one link names.
@@ -254,7 +240,11 @@ func (env *environment) search(ctx context.Context, args []string) error {
 		return nil
 	}
 	fmt.Fprintln(env.stdout)
-	return s.fetchAll(ctx, env.stdout, links, chosen)
+	picked := make([]link.Link, 0, len(chosen))
+	for _, i := range chosen {
+		picked = append(picked, links[i])
+	}
+	return s.fetchAll(ctx, env.stdout, picked)
 }
 
 // lucky is "qoget lucky": the first results of a search, downloaded without asking.
@@ -288,11 +278,7 @@ func (env *environment) lucky(ctx context.Context, args []string) error {
 		return errors.New("nothing found")
 	}
 	fmt.Fprintln(env.stdout)
-	all := make([]int, len(links))
-	for i := range all {
-		all[i] = i
-	}
-	return s.fetchAll(ctx, env.stdout, links, all)
+	return s.fetchAll(ctx, env.stdout, links)
 }
 
 // find runs one search and prints the results numbered, returning them as links.
@@ -346,16 +332,14 @@ func (s *session) find(ctx context.Context, w io.Writer, kind, query string, lim
 	return links, nil
 }
 
-func (s *session) fetchAll(ctx context.Context, w io.Writer, links []link.Link, chosen []int) error {
+func (s *session) fetchAll(ctx context.Context, w io.Writer, links []link.Link) error {
 	var total download.Result
 	var failures []error
-	for _, i := range chosen {
-		result, err := s.fetch(ctx, links[i])
-		total.Downloaded += result.Downloaded
-		total.Skipped += result.Skipped
-		total.Failed += result.Failed
+	for _, l := range links {
+		result, err := s.fetch(ctx, l)
+		total.Add(result)
 		if err != nil {
-			failures = append(failures, fmt.Errorf("%s %s: %w", links[i].Kind, links[i].ID, err))
+			failures = append(failures, fmt.Errorf("%s %s: %w", l.Kind, l.ID, err))
 		}
 		if ctx.Err() != nil {
 			break

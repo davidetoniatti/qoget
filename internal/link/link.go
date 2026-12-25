@@ -47,7 +47,7 @@ func Parse(raw string) (Link, error) {
 	}
 
 	if kind, id, ok := strings.Cut(raw, ":"); ok && !strings.Contains(kind, "/") && !strings.HasPrefix(id, "//") {
-		return withID(Kind(strings.ToLower(kind)), id)
+		return withID(raw, Kind(strings.ToLower(kind)), id)
 	}
 
 	if !strings.Contains(raw, "://") {
@@ -71,20 +71,12 @@ func Parse(raw string) (Link, error) {
 		return Link{}, fmt.Errorf("link: %s names nothing to download", raw)
 	}
 
-	var kind Kind
-	switch parts[0] {
-	case "album":
-		kind = Album
-	case "track":
-		kind = Track
-	case "interpreter", "artist":
+	kind := Kind(parts[0])
+	switch kind {
+	case "interpreter":
 		kind = Artist
-	case "label":
-		kind = Label
-	case "playlist", "playlists":
+	case "playlists":
 		kind = Playlist
-	default:
-		return Link{}, fmt.Errorf("link: %s is not an album, track, artist, label or playlist", raw)
 	}
 
 	// The store appends /page/N to long listings. With fewer than four parts "page" is the
@@ -94,14 +86,14 @@ func Parse(raw string) (Link, error) {
 	}
 
 	// The id is the last segment; the store puts a slug before it, the player does not.
-	return withID(kind, parts[len(parts)-1])
+	return withID(raw, kind, parts[len(parts)-1])
 }
 
-func withID(kind Kind, id string) (Link, error) {
+func withID(raw string, kind Kind, id string) (Link, error) {
 	switch kind {
 	case Album, Track, Artist, Label, Playlist:
 	default:
-		return Link{}, fmt.Errorf("link: unknown kind %q", kind)
+		return Link{}, fmt.Errorf("link: %s is not an album, track, artist, label or playlist", raw)
 	}
 	id = strings.TrimSpace(id)
 	if id == "" || strings.ContainsAny(id, "/?&# ") {

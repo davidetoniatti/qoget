@@ -35,7 +35,7 @@ func writeFLAC(path string, t *Tags) error {
 	set("COMPOSER", t.Composer)
 	set("GENRE", t.Genre)
 	set("DATE", t.Date)
-	set("YEAR", t.Year())
+	set("YEAR", t.Date[:min(4, len(t.Date))])
 	set("LABEL", t.Label)
 	set("ORGANIZATION", t.Label)
 	set("COPYRIGHT", t.Copyright)

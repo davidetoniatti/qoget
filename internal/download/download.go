@@ -106,7 +106,8 @@ type Result struct {
 	Downloaded, Skipped, Failed int
 }
 
-func (r *Result) add(o Result) {
+// Add counts another result's tracks into this one.
+func (r *Result) Add(o Result) {
 	r.Downloaded += o.Downloaded
 	r.Skipped += o.Skipped
 	r.Failed += o.Failed
@@ -161,7 +162,7 @@ func (d *Downloader) Album(ctx context.Context, album *qobuz.Album) (Result, err
 		rel := d.trackPath(album, track, format, perMedium[track.Medium], naming.Variables{})
 		outcome, err := d.fetchTrack(ctx, track, format, filepath.Join(dir, rel), cover,
 			fmt.Sprintf("[%d/%d]", i+1, len(album.Tracks)), tagsFor(album, track, perMedium[track.Medium]))
-		result.add(outcome)
+		result.Add(outcome)
 		if !errors.Is(err, errNameTaken) {
 			names = append(names, rel)
 		}
@@ -274,7 +275,7 @@ func (d *Downloader) Playlist(ctx context.Context, playlist *qobuz.Playlist) (Re
 		cover := d.cover(ctx, album, dir, false)
 		outcome, err := d.fetchTrack(ctx, track, format, filepath.Join(dir, rel), cover,
 			fmt.Sprintf("[%d/%d]", i+1, len(playlist.Tracks)), tagsFor(album, track, album.TrackCount))
-		result.add(outcome)
+		result.Add(outcome)
 		if !errors.Is(err, errNameTaken) {
 			names = append(names, rel)
 		}
@@ -339,7 +340,7 @@ func (d *Downloader) albums(ctx context.Context, albums []qobuz.Album, artist st
 			continue
 		}
 		outcome, err := d.Album(ctx, full)
-		result.add(outcome)
+		result.Add(outcome)
 		if err != nil {
 			failures = append(failures, err)
 		}

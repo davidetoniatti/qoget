@@ -27,17 +27,10 @@ func TestLoadMissingFileIsTheDefaults(t *testing.T) {
 func TestSaveLoadAndEnvironment(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "cfg", "config.json")
 	cfg := config.Default()
-	if err := cfg.Set("auth_token", "tok"); err != nil {
-		t.Fatal(err)
-	}
-	if err := cfg.Set("embed_art", "true"); err != nil {
-		t.Fatal(err)
-	}
-	if err := cfg.Set("limit", "5"); err != nil {
-		t.Fatal(err)
-	}
-	if err := cfg.Set("directory", "~/dl"); err != nil {
-		t.Fatal(err)
+	for key, value := range map[string]string{"auth_token": "tok", "embed_art": "true", "limit": "5", "directory": "~/dl"} {
+		if err := cfg.Set(key, value); err != nil {
+			t.Fatalf("Set(%q): %v", key, err)
+		}
 	}
 	if err := config.Save(path, cfg); err != nil {
 		t.Fatal(err)

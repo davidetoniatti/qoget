@@ -53,14 +53,6 @@ func Write(path string, t *Tags) error {
 	return nil
 }
 
-// Year is the leading year of an ISO 8601 date, or the empty string.
-func (t *Tags) Year() string {
-	if len(t.Date) >= 4 {
-		return t.Date[:4]
-	}
-	return ""
-}
-
 func (t *Tags) coverMIME() string {
 	if strings.HasPrefix(string(t.Cover), "\x89PNG") {
 		return "image/png"

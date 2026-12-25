@@ -224,22 +224,26 @@ func (t *Track) FullTitle() string {
 	return t.Title + " (" + t.Version + ")"
 }
 
-// SearchAlbums returns albums matching a free-text query.
-func (c *Client) SearchAlbums(ctx context.Context, query string, limit int) ([]Album, error) {
+// search runs one of the catalogue's searches; kind is what is searched for.
+func (c *Client) search(ctx context.Context, kind, query string, limit int, response any) error {
 	if limit <= 0 {
 		limit = 10
 	}
+	return c.get(ctx, kind+"/search", url.Values{
+		"query":  {query},
+		"limit":  {strconv.Itoa(limit)},
+		"offset": {"0"},
+	}, response)
+}
 
+// SearchAlbums returns albums matching a free-text query.
+func (c *Client) SearchAlbums(ctx context.Context, query string, limit int) ([]Album, error) {
 	var response struct {
 		Albums struct {
 			Items []albumJSON `json:"items"`
 		} `json:"albums"`
 	}
-	if err := c.get(ctx, "album/search", url.Values{
-		"query":  {query},
-		"limit":  {strconv.Itoa(limit)},
-		"offset": {"0"},
-	}, &response); err != nil {
+	if err := c.search(ctx, "album", query, limit, &response); err != nil {
 		return nil, err
 	}
 
@@ -265,7 +269,7 @@ func (c *Client) Album(ctx context.Context, id string) (*Album, error) {
 		return nil, err
 	}
 
-	if item.Tracks == nil || len(item.Tracks.Items) == 0 {
+	if len(item.Tracks.Items) == 0 {
 		return nil, fmt.Errorf("qobuz: album %s came back without a track listing", id)
 	}
 	if item.Tracks.Total > len(item.Tracks.Items) {
@@ -601,9 +605,9 @@ type albumJSON struct {
 	ID              flexString `json:"id"`
 	Title           string     `json:"title"`
 	Version         string     `json:"version"`
-	Artist          *named     `json:"artist"`
-	Label           *named     `json:"label"`
-	Genre           *named     `json:"genre"`
+	Artist          named      `json:"artist"`
+	Label           named      `json:"label"`
+	Genre           named      `json:"genre"`
 	Date            string     `json:"release_date_original"`
 	DateStream      string     `json:"release_date_stream"`
 	UPC             string     `json:"upc"`
@@ -615,13 +619,13 @@ type albumJSON struct {
 	HiResStreamable bool       `json:"hires_streamable"`
 	ReleaseType     string     `json:"release_type"`
 
-	Image *struct {
+	Image struct {
 		Large     string `json:"large"`
 		Small     string `json:"small"`
 		Thumbnail string `json:"thumbnail"`
 	} `json:"image"`
 
-	Tracks *struct {
+	Tracks struct {
 		Total int         `json:"total"`
 		Items []trackJSON `json:"items"`
 	} `json:"tracks"`
@@ -637,8 +641,8 @@ type trackJSON struct {
 	ISRC        string     `json:"isrc"`
 	Copyright   string     `json:"copyright"`
 	Streamable  bool       `json:"streamable"`
-	Performer   *named     `json:"performer"`
-	Composer    *named     `json:"composer"`
+	Performer   named      `json:"performer"`
+	Composer    named      `json:"composer"`
 
 	// Album is present when a track is read on its own or inside a playlist.
 	Album *albumJSON `json:"album"`
@@ -648,50 +652,25 @@ type named struct {
 	Name string `json:"name"`
 }
 
-func (n *named) name() string {
-	if n == nil {
-		return ""
-	}
-	return n.Name
-}
-
-// coverURL prefers the largest artwork offered; the smaller sizes are thumbnails, and a
-// thumbnail embedded in a file is worse than no artwork at all.
-func (a albumJSON) coverURL() string {
-	if a.Image == nil {
-		return ""
-	}
-	for _, url := range []string{a.Image.Large, a.Image.Small, a.Image.Thumbnail} {
-		if url != "" {
-			return url
-		}
-	}
-	return ""
-}
-
 func (a albumJSON) album() Album {
 	album := Album{
 		ID:              string(a.ID),
 		Title:           a.Title,
 		Version:         a.Version,
-		Artist:          a.Artist.name(),
-		Label:           a.Label.name(),
-		Genre:           a.Genre.name(),
+		Artist:          a.Artist.Name,
+		Label:           a.Label.Name,
+		Genre:           a.Genre.Name,
 		Date:            cmp.Or(a.Date, a.DateStream),
 		UPC:             a.UPC,
 		TrackCount:      a.TracksCount,
 		MediaCount:      a.MediaCount,
 		MaxBitDepth:     a.MaxBitDepth,
 		MaxSampleRate:   a.MaxSampleRate,
-		Image:           a.coverURL(),
+		Image:           cmp.Or(a.Image.Large, a.Image.Small, a.Image.Thumbnail),
 		Streamable:      a.Streamable,
 		HiResStreamable: a.HiResStreamable,
 		ReleaseType:     a.ReleaseType,
 	}
-	if a.Tracks == nil {
-		return album
-	}
-
 	album.Tracks = make([]Track, 0, len(a.Tracks.Items))
 	for _, item := range a.Tracks.Items {
 		album.Tracks = append(album.Tracks, item.track())
@@ -723,8 +702,8 @@ func (item trackJSON) track() Track {
 		Duration:   time.Duration(item.Duration) * time.Second,
 		ISRC:       item.ISRC,
 		Copyright:  item.Copyright,
-		Performer:  item.Performer.name(),
-		Composer:   item.Composer.name(),
+		Performer:  item.Performer.Name,
+		Composer:   item.Composer.Name,
 		Streamable: item.Streamable,
 	}
 	if item.Album != nil {

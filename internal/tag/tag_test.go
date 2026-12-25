@@ -3,14 +3,9 @@ package tag_test
 import (
 	"os"
 	"path/filepath"
-	"slices"
-	"strings"
 	"testing"
 
 	"github.com/bogem/id3v2/v2"
-	"github.com/go-flac/flacpicture"
-	"github.com/go-flac/flacvorbis"
-	"github.com/go-flac/go-flac"
 
 	"github.com/davidetoniatti/qoget/internal/qobuz/qobuztest"
 	"github.com/davidetoniatti/qoget/internal/tag"
@@ -53,37 +48,12 @@ func TestWriteFLAC(t *testing.T) {
 		t.Errorf("directory holds %v, want the track alone", entries)
 	}
 
-	f, err := flac.ParseFile(path)
-	if err != nil {
-		t.Fatal(err)
+	blocks, fields, pictures := qobuztest.ReadFLAC(t, path)
+	if blocks != 1 || len(pictures) != 1 {
+		t.Fatalf("blocks: %d comment, %d picture; want one of each", blocks, len(pictures))
 	}
-	var comments, pictures int
-	fields := map[string]string{}
-	for _, block := range f.Meta {
-		switch block.Type {
-		case flac.VorbisComment:
-			comments++
-			c, err := flacvorbis.ParseFromMetaDataBlock(*block)
-			if err != nil {
-				t.Fatal(err)
-			}
-			for _, line := range c.Comments {
-				k, v, _ := strings.Cut(line, "=")
-				fields[k] = v
-			}
-		case flac.Picture:
-			pictures++
-			p, err := flacpicture.ParseFromMetaDataBlock(*block)
-			if err != nil {
-				t.Fatal(err)
-			}
-			if p.MIME != "image/jpeg" || len(p.ImageData) != len(qobuztest.FixtureBytes("cover.jpg")) {
-				t.Errorf("picture = %s, %d bytes", p.MIME, len(p.ImageData))
-			}
-		}
-	}
-	if comments != 1 || pictures != 1 {
-		t.Errorf("blocks: %d comment, %d picture; want one of each", comments, pictures)
+	if p := pictures[0]; p.MIME != "image/jpeg" || len(p.ImageData) != len(qobuztest.FixtureBytes("cover.jpg")) {
+		t.Errorf("picture = %s, %d bytes", p.MIME, len(p.ImageData))
 	}
 	for k, want := range map[string]string{
 		"TITLE": "Opening Track", "ARTIST": "Some Band", "ALBUM": "First Album", "ALBUMARTIST": "Some Band",
@@ -170,29 +140,12 @@ func TestWriteFLACLeavesOutUnusableCovers(t *testing.T) {
 				t.Fatalf("Write: %v", err)
 			}
 
-			f, err := flac.ParseFile(path)
-			if err != nil {
-				t.Fatalf("the file no longer parses: %v", err)
+			_, fields, pictures := qobuztest.ReadFLAC(t, path)
+			if len(pictures) != tc.pictures {
+				t.Errorf("%d pictures, want %d", len(pictures), tc.pictures)
 			}
-			var pictures int
-			var comments []string
-			for _, block := range f.Meta {
-				switch block.Type {
-				case flac.Picture:
-					pictures++
-				case flac.VorbisComment:
-					c, err := flacvorbis.ParseFromMetaDataBlock(*block)
-					if err != nil {
-						t.Fatal(err)
-					}
-					comments = c.Comments
-				}
-			}
-			if pictures != tc.pictures {
-				t.Errorf("%d pictures, want %d", pictures, tc.pictures)
-			}
-			if !slices.Contains(comments, "TITLE=Opening Track") || !slices.Contains(comments, "DISCTOTAL=1") {
-				t.Errorf("comments = %q, want every other tag", comments)
+			if fields["TITLE"] != "Opening Track" || fields["DISCTOTAL"] != "1" {
+				t.Errorf("fields = %q, want every other tag", fields)
 			}
 		})
 	}

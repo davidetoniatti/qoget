@@ -69,9 +69,7 @@ func Sanitize(s string) string {
 	var b strings.Builder
 	for _, r := range s {
 		switch {
-		case r == '/' || r == '\\':
-			b.WriteRune('-')
-		case r == ':':
+		case r == '/' || r == '\\' || r == ':':
 			b.WriteRune('-')
 		case r == '*' || r == '?' || r == '"' || r == '<' || r == '>' || r == '|':
 			b.WriteRune('_')

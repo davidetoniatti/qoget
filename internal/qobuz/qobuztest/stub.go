@@ -19,6 +19,10 @@ import (
 	"sync"
 	"testing"
 
+	"github.com/go-flac/flacpicture"
+	"github.com/go-flac/flacvorbis"
+	"github.com/go-flac/go-flac"
+
 	"github.com/davidetoniatti/qoget/internal/qobuz"
 )
 
@@ -393,6 +397,38 @@ func FixtureBytes(name string) []byte {
 		panic("qobuztest: fixture is missing: " + err.Error())
 	}
 	return data
+}
+
+// ReadFLAC returns how many Vorbis comment blocks the file at path has, the fields they hold
+// and its pictures.
+func ReadFLAC(t testing.TB, path string) (blocks int, fields map[string]string, pictures []*flacpicture.MetadataBlockPicture) {
+	t.Helper()
+	f, err := flac.ParseFile(path)
+	if err != nil {
+		t.Fatalf("parse %s: %v", path, err)
+	}
+	fields = map[string]string{}
+	for _, block := range f.Meta {
+		switch block.Type {
+		case flac.VorbisComment:
+			blocks++
+			c, err := flacvorbis.ParseFromMetaDataBlock(*block)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, line := range c.Comments {
+				k, v, _ := strings.Cut(line, "=")
+				fields[k] = v
+			}
+		case flac.Picture:
+			p, err := flacpicture.ParseFromMetaDataBlock(*block)
+			if err != nil {
+				t.Fatal(err)
+			}
+			pictures = append(pictures, p)
+		}
+	}
+	return blocks, fields, pictures
 }
 
 // SignedWith recomputes the signature Qobuz expects.
