@@ -26,8 +26,13 @@ func sample() *tag.Tags {
 }
 
 func TestWriteFLAC(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "01. Opening Track.flac")
-	if err := os.WriteFile(path, qobuztest.FixtureBytes("blank.flac"), 0o644); err != nil {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "01. Opening Track.flac")
+	if err := os.WriteFile(path, qobuztest.FixtureBytes("blank.flac"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	before, err := os.Stat(path)
+	if err != nil {
 		t.Fatal(err)
 	}
 	// Twice, so that a rewrite is seen to replace the blocks rather than pile them up.
@@ -35,6 +40,16 @@ func TestWriteFLAC(t *testing.T) {
 		if err := tag.Write(path, sample()); err != nil {
 			t.Fatalf("Write: %v", err)
 		}
+	}
+	after, err := os.Stat(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if after.Mode() != before.Mode() {
+		t.Errorf("mode = %v, was %v", after.Mode(), before.Mode())
+	}
+	if entries, _ := os.ReadDir(dir); len(entries) != 1 {
+		t.Errorf("directory holds %v, want the track alone", entries)
 	}
 
 	f, err := flac.ParseFile(path)

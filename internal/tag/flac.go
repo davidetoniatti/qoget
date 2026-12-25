@@ -2,6 +2,7 @@ package tag
 
 import (
 	"fmt"
+	"os"
 
 	"github.com/go-flac/flacpicture"
 	"github.com/go-flac/flacvorbis"
@@ -9,8 +10,8 @@ import (
 )
 
 // writeFLAC replaces the Vorbis comment and picture blocks and saves the file. go-flac's Save
-// rewrites the whole file, which is fine here: the file is our own download, not somebody's
-// library, and an interrupted write is a download to redo.
+// truncates its target before writing, so it never gets the track itself: a partial file under
+// the final name would pass for a finished download on the next run.
 func writeFLAC(path string, t *Tags) error {
 	f, err := flac.ParseFile(path)
 	if err != nil {
@@ -56,7 +57,28 @@ func writeFLAC(path string, t *Tags) error {
 		pictureBlock := picture.Marshal()
 		f.Meta = append(f.Meta, &pictureBlock)
 	}
-	return f.Save(path)
+	return replaceFLAC(path, f)
+}
+
+// replaceFLAC saves f beside path and renames it into place, so path holds either the old
+// file or the whole new one.
+func replaceFLAC(path string, f *flac.File) error {
+	info, err := os.Stat(path)
+	if err != nil {
+		return err
+	}
+	temporary := path + ".tag"
+	err = f.Save(temporary)
+	if err == nil {
+		err = os.Chmod(temporary, info.Mode().Perm())
+	}
+	if err == nil {
+		err = os.Rename(temporary, path)
+	}
+	if err != nil {
+		_ = os.Remove(temporary)
+	}
+	return err
 }
 
 // withoutBlocks drops every block of the given types, so a rewrite replaces them instead of
