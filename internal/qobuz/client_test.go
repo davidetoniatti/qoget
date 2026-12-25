@@ -312,7 +312,7 @@ func TestStreamIsNotBoundByTheApiTimeout(t *testing.T) {
 		APIURL:  server.URL + "/slow",
 		AppID:   "798273057",
 		Secrets: []string{"s"},
-		Timeout: 100 * time.Millisecond,
+		Timeout: 100 * time.Millisecond, RetryWait: time.Millisecond,
 	})
 	ctx := context.Background()
 
@@ -500,7 +500,7 @@ func TestUnreadablePlayerBundle(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			stub := qobuztest.New(exampleAlbum())
 			tc.prepare(stub)
-			client := stub.Start(t, qobuz.Options{})
+			client := stub.Start(t, qobuz.Options{RetryWait: time.Millisecond})
 
 			_, err := client.SearchAlbums(context.Background(), "Example Artist Example Album", 5)
 			if err == nil || !strings.Contains(err.Error(), tc.message) {

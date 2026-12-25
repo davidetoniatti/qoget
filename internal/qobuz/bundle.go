@@ -138,7 +138,7 @@ func getText(ctx context.Context, client *http.Client, url string) (string, erro
 	defer func() { _ = resp.Body.Close() }()
 
 	if resp.StatusCode != http.StatusOK {
-		return "", fmt.Errorf("%s returned %d", url, resp.StatusCode)
+		return "", &statusError{path: url, code: resp.StatusCode, message: http.StatusText(resp.StatusCode)}
 	}
 
 	// The bundle is several megabytes; the limit is there to stop a redirect to something

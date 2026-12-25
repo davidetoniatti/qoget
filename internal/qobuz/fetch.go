@@ -2,9 +2,7 @@ package qobuz
 
 import (
 	"context"
-	"errors"
 	"fmt"
-	"time"
 )
 
 // Fetch resolves a stream URL for one track and writes the file, making another attempt
@@ -17,36 +15,26 @@ import (
 // A server error on every one of the attempts to resolve it may be about the format, so the
 // next one down is then fetched the same way, unless NoFallback is set.
 func (c *Client) Fetch(ctx context.Context, trackID string, format Format, path string, progress Progress) (*File, error) {
-	attempts, wait := c.attempts, c.retryWait
+	// Read apart from the file, so that a player that is down is not taken for a format that is.
+	if err := c.retry(ctx, func() error { return c.ensureBundle(ctx) }); err != nil {
+		return nil, err
+	}
 
-	var err error
+	var file *File
 	formatFails := true
-	for attempt := 1; attempt <= attempts; attempt++ {
-		if attempt > 1 {
-			select {
-			case <-ctx.Done():
-				return nil, errors.Join(err, ctx.Err())
-			case <-time.After(wait):
-			}
-			wait *= 2
-		}
-
-		var file *File
+	err := c.retry(ctx, func() (err error) {
 		if file, err = c.FileURL(ctx, trackID, format); err == nil {
 			err = c.Download(ctx, file.URL, path, progress)
 		}
-		if err == nil {
-			return file, nil
-		}
-		if ctx.Err() != nil || !worthRepeating(err) {
-			return nil, err
-		}
 		formatFails = formatFails && isAPIServerError(err)
+		return err
+	})
+	if err == nil {
+		return file, nil
 	}
-	err = fmt.Errorf("gave up after %d attempts: %w", attempts, err)
 
 	formats := format.fallbacks()
-	if c.noFallback || !formatFails || len(formats) == 1 {
+	if ctx.Err() != nil || c.noFallback || !formatFails || len(formats) == 1 {
 		return nil, err
 	}
 	file, lowerErr := c.Fetch(ctx, trackID, formats[1], path, progress)

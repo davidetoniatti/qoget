@@ -1,17 +1,40 @@
 package qobuz
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"io/fs"
 	"net/http"
 	"os"
+	"time"
 )
+
+// retry calls try until it succeeds, fails in a way another attempt cannot fix, or has had
+// its attempts. It stops as soon as the caller's context ends, in the wait too.
+func (c *Client) retry(ctx context.Context, try func() error) error {
+	wait := c.retryWait
+	for attempt := 1; ; attempt++ {
+		err := try()
+		if err == nil || ctx.Err() != nil || !worthRepeating(err) {
+			return err
+		}
+		if attempt >= c.attempts {
+			return fmt.Errorf("gave up after %d attempts: %w", attempt, err)
+		}
+		select {
+		case <-ctx.Done():
+			return errors.Join(err, ctx.Err())
+		case <-time.After(wait):
+		}
+		wait *= 2
+	}
+}
 
 // statusError is an HTTP status this package could not use, kept typed so that a server
 // having a bad minute can be told from one that has given an answer.
 type statusError struct {
-	// path is the API call, and empty for a stream: a stream is not one of the API's calls
+	// path is the API call or the player page, and empty for a stream: a stream is neither
 	// and has no message body worth quoting.
 	path    string
 	code    int
@@ -31,7 +54,7 @@ func isAPIServerError(err error) bool {
 	return errors.As(err, &status) && status.path != "" && status.code >= http.StatusInternalServerError
 }
 
-// worthRepeating reports whether a failed attempt at one file is worth making again.
+// worthRepeating reports whether a failed attempt is worth making again.
 //
 // Stated by what may not be repeated: an answer Qobuz has given and a failure writing the
 // file. Everything left is the network or a server having a bad minute, which is precisely

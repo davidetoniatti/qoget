@@ -79,8 +79,8 @@ type Client struct {
 	noFallback bool
 
 	// stallTimeout is the gap between two reads of a stream that means it is gone rather
-	// than slow; attempts and retryWait are how many times a file is fetched and how long
-	// the first wait between attempts is.
+	// than slow; attempts and retryWait are how many times a file is fetched, or a
+	// catalogue call made, and how long the first wait between attempts is.
 	stallTimeout time.Duration
 	attempts     int
 	retryWait    time.Duration
@@ -113,8 +113,8 @@ type Options struct {
 	StreamTimeout time.Duration
 	StallTimeout  time.Duration
 
-	// Attempts is how many times one file is fetched before Fetch gives up, and RetryWait
-	// the wait after the first failure; each later wait doubles.
+	// Attempts is how many times one file is fetched, or one catalogue call made, before
+	// giving up, and RetryWait the wait after the first failure; each later wait doubles.
 	Attempts  int
 	RetryWait time.Duration
 
@@ -373,7 +373,7 @@ func (c *Client) signedFileURL(ctx context.Context, trackID string, format Forma
 		BitDepth     int     `json:"bit_depth"`
 		SamplingRate float64 `json:"sampling_rate"`
 	}
-	if err := c.get(ctx, "track/getFileUrl", url.Values{
+	if err := c.getOnce(ctx, "track/getFileUrl", url.Values{
 		"format_id":   {strconv.Itoa(int(format))},
 		"intent":      {"stream"},
 		"track_id":    {trackID},
@@ -549,8 +549,15 @@ func (c *Client) ensureBundle(ctx context.Context) error {
 	return nil
 }
 
-// get calls the API and decodes the response into out.
+// get calls the catalogue and decodes the response into out, repeating a call that failed in
+// passing.
 func (c *Client) get(ctx context.Context, path string, query url.Values, out any) error {
+	return c.retry(ctx, func() error { return c.getOnce(ctx, path, query, out) })
+}
+
+// getOnce is get without the repeating, for a stream URL: Fetch repeats that together with the
+// stream.
+func (c *Client) getOnce(ctx context.Context, path string, query url.Values, out any) error {
 	// The catalogue needs the app id and nothing else, so secrets are not asked for here.
 	if c.appID == "" {
 		if err := c.ensureBundle(ctx); err != nil {
