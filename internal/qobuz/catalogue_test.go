@@ -178,6 +178,81 @@ func TestListingsAreReadToTheirEnd(t *testing.T) {
 	}
 }
 
+// A service that ignores the offset, or that leaves items out of a page after counting them,
+// sends some twice. A discography lists an album once; a playlist may hold a track twice, so
+// there only the end is guaranteed.
+func TestListingsSurvivePagesThatOverlap(t *testing.T) {
+	ignored := func(int) []int { return []int{1, 2} }
+	// Pages of three positions, the second of which is hidden.
+	hiding := func(offset int) []int {
+		var ids []int
+		for i := offset; i < min(offset+3, 7); i++ {
+			if i != 1 {
+				ids = append(ids, i+1)
+			}
+		}
+		return ids
+	}
+	for _, tc := range []struct {
+		name, kind string
+		page       func(offset int) []int
+		want       []string
+		requests   int32
+	}{
+		{"offset ignored", "artist", ignored, []string{"1", "2"}, 2},
+		{"offset ignored", "label", ignored, []string{"1", "2"}, 2},
+		{"offset ignored", "playlist", ignored, []string{"1", "2", "1", "2", "1", "2", "1", "2"}, 4},
+		{"items hidden", "artist", hiding, []string{"1", "3", "4", "5", "6", "7"}, 3},
+	} {
+		t.Run(tc.kind+" "+tc.name, func(t *testing.T) {
+			var requests atomic.Int32
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				requests.Add(1)
+				items := []any{}
+				for _, id := range tc.page(qobuztest.MustAtoi(r.URL.Query().Get("offset"))) {
+					items = append(items, map[string]any{"id": id})
+				}
+				page := map[string]any{"total": 7, "items": items}
+				qobuztest.WriteJSON(w, http.StatusOK, map[string]any{"albums": page, "tracks": page})
+			}))
+			t.Cleanup(server.Close)
+			client := qobuz.New(qobuz.Options{APIURL: server.URL, AppID: "798273057", RetryWait: time.Millisecond})
+
+			var got []string
+			var err error
+			switch tc.kind {
+			case "playlist":
+				var playlist *qobuz.Playlist
+				if playlist, err = client.Playlist(context.Background(), "1"); err == nil {
+					for _, track := range playlist.Tracks {
+						got = append(got, track.ID)
+					}
+				}
+			case "label":
+				var label *qobuz.Label
+				if label, err = client.Label(context.Background(), "1"); err == nil {
+					for _, album := range label.Albums {
+						got = append(got, album.ID)
+					}
+				}
+			default:
+				var artist *qobuz.Artist
+				if artist, err = client.Artist(context.Background(), "1"); err == nil {
+					for _, album := range artist.Albums {
+						got = append(got, album.ID)
+					}
+				}
+			}
+			if err != nil || !slices.Equal(got, tc.want) {
+				t.Errorf("read %v, %v, want %v", got, err, tc.want)
+			}
+			if requests.Load() != tc.requests {
+				t.Errorf("made %d requests, want %d", requests.Load(), tc.requests)
+			}
+		})
+	}
+}
+
 func TestAlbumReadsAListingLongerThanOnePage(t *testing.T) {
 	for _, limit := range []int{500, 100} {
 		album, err := listingServer(t, 1201, 1201, limit).Album(context.Background(), "1")

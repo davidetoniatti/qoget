@@ -109,6 +109,7 @@ func (c *Client) Artist(ctx context.Context, id string) (*Artist, error) {
 
 // discography reads the name of an artist or a label and every album under it.
 func (c *Client) discography(ctx context.Context, kind, id string) (name string, albums []Album, err error) {
+	seen := map[flexString]bool{}
 	for offset := 0; ; {
 		var response struct {
 			Name   string `json:"name"`
@@ -126,14 +127,17 @@ func (c *Client) discography(ctx context.Context, kind, id string) (name string,
 			return "", nil, err
 		}
 		name = cmp.Or(name, response.Name)
+		held := len(albums)
 		for _, item := range response.Albums.Items {
-			if item.ID != "" {
+			if item.ID != "" && !seen[item.ID] {
+				seen[item.ID] = true
 				albums = append(albums, item.album())
 			}
 		}
-		// By what the page held, which may be less than was asked for.
+		// By what the page held, which may be less than was asked for. Pages may then overlap,
+		// and one that brings nothing new is the last.
 		offset += len(response.Albums.Items)
-		if len(response.Albums.Items) == 0 || offset >= response.Albums.Total {
+		if len(albums) == held || offset >= response.Albums.Total {
 			return name, albums, nil
 		}
 	}
