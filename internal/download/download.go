@@ -18,6 +18,8 @@ import (
 	"strings"
 	"time"
 
+	"golang.org/x/term"
+
 	"github.com/davidetoniatti/qoget/internal/history"
 	"github.com/davidetoniatti/qoget/internal/naming"
 	"github.com/davidetoniatti/qoget/internal/qobuz"
@@ -683,19 +685,47 @@ func (p *progressLine) report(written, total int64) {
 		return
 	}
 	p.last = time.Now()
+	percent := ""
 	if total > 0 {
-		p.d.printf("\r  %s %s  %3d%%  %s", p.label, p.name, written*100/total, size(written))
-	} else {
-		p.d.printf("\r  %s %s  %s", p.label, p.name, size(written))
+		percent = fmt.Sprintf("  %3d%%", written*100/total)
 	}
+	// The name comes last because a narrow terminal cuts the end off.
+	p.d.printf("\r%s", fit(fmt.Sprintf("  %s%s  %s  %s", p.label, percent, size(written), p.name), p.d.columns()-1))
 }
 
 func (p *progressLine) done(outcome string) {
 	if p.d.opts.Interactive {
-		p.d.printf("\r\033[K  %s %s  %s\n", p.label, p.name, outcome)
-		return
+		p.d.printf("\r%s\r", fit("", p.d.columns()-1))
 	}
 	p.d.printf("  %s %s  %s\n", p.label, p.name, outcome)
+}
+
+// columns is the width of the terminal Out is, 80 when it does not say.
+func (d *Downloader) columns() int {
+	if f, ok := d.opts.Out.(*os.File); ok {
+		if width, _, err := term.GetSize(int(f.Fd())); err == nil && width > 0 {
+			return width
+		}
+	}
+	return 80
+}
+
+// fit makes line exactly columns wide, cut or padded with spaces, so that it covers what \r goes
+// back over and never wraps. Not every Windows console reads the escape codes that would do it.
+func fit(line string, columns int) string {
+	var b strings.Builder
+	for _, r := range line {
+		width := 1
+		if r >= 0x2E80 { // where the East Asian characters begin, which take two
+			width = 2
+		}
+		if width > columns {
+			break
+		}
+		b.WriteRune(r)
+		columns -= width
+	}
+	return b.String() + strings.Repeat(" ", columns)
 }
 
 func size(n int64) string {
