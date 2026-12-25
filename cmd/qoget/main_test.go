@@ -79,6 +79,10 @@ func TestResolveTargetsReadsFilesAndURLs(t *testing.T) {
 	if _, err := resolveTargets([]string{"https://example.com/x"}); err == nil {
 		t.Error("a foreign URL that is not a file should be refused")
 	}
+	missing := filepath.Join(t.TempDir(), "missing.txt")
+	if _, err := resolveTargets([]string{missing}); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("err = %v, want to be told the file is missing", err)
+	}
 	bad := filepath.Join(t.TempDir(), "bad.txt")
 	_ = os.WriteFile(bad, []byte("https://open.qobuz.com/album/a1\nnot a url\n"), 0o644)
 	if _, err := resolveTargets([]string{bad}); err == nil || !strings.Contains(err.Error(), "bad.txt:2") {

@@ -79,7 +79,7 @@ func resolveTargets(targets []string) ([]link.Link, error) {
 		data, readErr := os.ReadFile(target)
 		if readErr != nil {
 			_, parseErr := link.Parse(target)
-			return nil, fmt.Errorf("%q: %w", target, parseErr)
+			return nil, fmt.Errorf("%q: %w; not a readable file either: %w", target, parseErr, readErr)
 		}
 		for n, line := range strings.Split(string(data), "\n") {
 			line = strings.TrimSpace(line)
