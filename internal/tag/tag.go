@@ -71,7 +71,7 @@ func itoa(n int) string {
 // position renders a track or disc position for ID3, which combines number and total.
 func position(number, total int) string {
 	switch {
-	case number == 0 && total == 0:
+	case number == 0:
 		return ""
 	case total == 0:
 		return strconv.Itoa(number)

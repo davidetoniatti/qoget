@@ -104,6 +104,34 @@ func TestWriteMP3(t *testing.T) {
 	}
 }
 
+func TestWriteMP3LeavesOutUnknownPositions(t *testing.T) {
+	for _, tc := range []struct {
+		number, total int
+		want          string
+	}{
+		{3, 9, "3/9"}, {3, 0, "3"}, {0, 9, ""}, {0, 0, ""},
+	} {
+		path := filepath.Join(t.TempDir(), "a.mp3")
+		if err := os.WriteFile(path, []byte{}, 0o644); err != nil {
+			t.Fatal(err)
+		}
+		tags := &tag.Tags{Title: "Opening Track", TrackNumber: tc.number, TrackTotal: tc.total, DiscNumber: tc.number, DiscTotal: tc.total}
+		if err := tag.Write(path, tags); err != nil {
+			t.Fatalf("Write: %v", err)
+		}
+		read, err := id3v2.Open(path, id3v2.Options{Parse: true})
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, id := range []string{"TRCK", "TPOS"} {
+			if got := read.GetTextFrame(id).Text; got != tc.want {
+				t.Errorf("%s for %d of %d = %q, want %q", id, tc.number, tc.total, got, tc.want)
+			}
+		}
+		_ = read.Close()
+	}
+}
+
 func TestWriteRefusesOtherContainers(t *testing.T) {
 	if err := tag.Write(filepath.Join(t.TempDir(), "x.ogg"), sample()); err == nil {
 		t.Error("an unknown extension should be refused")
