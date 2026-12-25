@@ -63,7 +63,7 @@ const maxComponent = 200
 
 // Sanitize makes s safe as one path component on every filesystem this runs on: the
 // separators and the characters Windows refuses are replaced, control characters dropped,
-// trailing dots and spaces trimmed, the length bounded. An empty result becomes "Unknown"
+// dots and spaces at either end trimmed, the length bounded. An empty result becomes "Unknown"
 // rather than nothing, since a nameless file would not be a file.
 func Sanitize(s string) string {
 	var b strings.Builder
@@ -80,7 +80,7 @@ func Sanitize(s string) string {
 	}
 	out := strings.Join(strings.Fields(b.String()), " ")
 	out = strings.TrimRight(out, ". ")
-	out = strings.TrimLeft(out, ".")
+	out = strings.TrimLeft(out, ". ")
 	if len(out) > maxComponent {
 		out = truncate(out, maxComponent)
 	}

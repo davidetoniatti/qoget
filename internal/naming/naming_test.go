@@ -34,6 +34,8 @@ func TestSanitize(t *testing.T) {
 		{"trailing dots...", "trailing dots"},
 		{"  spaced   out  ", "spaced out"},
 		{".hidden", "hidden"},
+		{"... And More", "And More"},
+		{". . spaced", "spaced"},
 		{"tab\there", "tabhere"},
 		{"Ïmaginary Ärtist — re:member", "Ïmaginary Ärtist — re-member"},
 	} {
