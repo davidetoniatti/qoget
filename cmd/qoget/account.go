@@ -8,6 +8,7 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"io"
 	"os"
 	"strings"
 	"time"
@@ -38,7 +39,7 @@ The token is a JWT and expires; when downloads start failing with 401, repeat th
 // login is "qoget login": store the token and check it with user/get.
 func (env *environment) login(ctx context.Context, args []string) error {
 	fs := flag.NewFlagSet("login", flag.ContinueOnError)
-	fs.SetOutput(env.stderr)
+	fs.SetOutput(io.Discard) // main prints the error
 	fs.Usage = func() { fmt.Fprint(env.stderr, loginHelp) }
 	var token string
 	fs.StringVar(&token, "token", "", "the account's user_auth_token (asked for if missing)")
@@ -242,7 +243,7 @@ func (env *environment) configure(args []string) error {
 // history is "qoget history": what has been downloaded, or forget it all.
 func (env *environment) history(args []string) error {
 	fs := flag.NewFlagSet("history", flag.ContinueOnError)
-	fs.SetOutput(env.stderr)
+	fs.SetOutput(io.Discard) // main prints the error
 	fs.Usage = func() {
 		fmt.Fprintln(env.stderr, "Usage: qoget history [-purge]\n\nLists what has been downloaded (kind:id per line); -purge forgets it all.")
 	}

@@ -3,6 +3,8 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
+	"flag"
 	"os"
 	"runtime"
 	"strings"
@@ -148,6 +150,25 @@ func TestLoginFailsWithoutBlamingTheToken(t *testing.T) {
 	err := env.login(context.Background(), []string{"-token", "NEWTOKEN"})
 	if err == nil || strings.Contains(err.Error(), "refused") || !strings.Contains(err.Error(), "no network") {
 		t.Errorf("err = %v, want the network blamed", err)
+	}
+}
+
+// main prints the error a command returns, so the command itself prints only the usage.
+func TestFlagErrorsAreLeftToMain(t *testing.T) {
+	for name, command := range map[string]func(*environment, []string) error{
+		"login":   func(env *environment, args []string) error { return env.login(context.Background(), args) },
+		"history": (*environment).history,
+	} {
+		for _, arg := range []string{"-nonsense", "-h"} {
+			env, out := testEnvironment(t, strings.NewReader(""))
+			err := command(env, []string{arg})
+			if arg == "-h" && !errors.Is(err, flag.ErrHelp) || arg != "-h" && (err == nil || !strings.Contains(err.Error(), arg)) {
+				t.Errorf("%s %s: err = %v", name, arg, err)
+			}
+			if strings.Contains(out.String(), "nonsense") || strings.Count(out.String(), "Usage:") != 1 {
+				t.Errorf("%s %s printed more than the usage, once:\n%s", name, arg, out)
+			}
+		}
 	}
 }
 
