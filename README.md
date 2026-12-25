@@ -155,7 +155,7 @@ qoget config show                       # token redacted
 qoget config set quality flac-24-96
 qoget config set directory ~/Music/Qobuz
 qoget config set embed_art true
-qoget config reset                      # defaults, token kept (a broken file goes to config.json.bak)
+qoget config reset                      # defaults, token kept (a broken file is kept as .bak, .bak.2, ...)
 ```
 
 Keys: `auth_token`, `directory`, `quality`, `limit`, `folder_format`, `track_format`,
@@ -195,7 +195,8 @@ are one flat folder with tracks numbered in playlist order.
 
 ### History
 
-`~/.config/qoget/downloaded.txt`, one `kind:id` per line. Completed albums and tracks are
+`~/.config/qoget/downloaded.txt` (`$XDG_CONFIG_HOME/qoget/downloaded.txt`; `$QOGET_CONFIG` does
+not move it), one `kind:id` per line. Completed albums and tracks are
 recorded and skipped on later runs; an album is recorded as an album, not track by track, and
 one with a failed track is not recorded, so a rerun completes it. Playlists neither read nor
 update the history. A file already present at its destination path is not downloaded again;

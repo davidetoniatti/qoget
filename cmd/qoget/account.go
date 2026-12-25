@@ -167,7 +167,7 @@ const configHelp = `Usage: qoget config <show|path|set KEY VALUE|reset>
   show             print the settings (token hidden)
   path             print where the settings file is
   set KEY VALUE    change one setting
-  reset            write the defaults, keeping the token (a broken file is kept as .bak)
+  reset            write the defaults, keeping the token (a broken file is kept as .bak, .bak.2, ...)
 
 Keys: %s
 

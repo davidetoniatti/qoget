@@ -129,7 +129,7 @@ func (env *environment) newFlagSet(name, synopsis string) (*flag.FlagSet, *downl
 	fs.StringVar(&f.cfg.CoverSize, "cover-size", cfg.CoverSize, "cover rendition: max (1400px), org (original), large (600px)")
 	fs.BoolVar(&f.cfg.AlbumsOnly, "albums-only", cfg.AlbumsOnly, "for artists and labels: skip singles, EPs and various-artists compilations")
 	fs.BoolVar(&f.cfg.NoHistory, "no-db", cfg.NoHistory, "ignore the history of what was downloaded (and do not add to it)")
-	fs.BoolVar(&f.cfg.AlbumM3U, "m3u", cfg.AlbumM3U, "write an .m3u beside every album")
+	fs.BoolVar(&f.cfg.AlbumM3U, "m3u", cfg.AlbumM3U, "write an .m3u in every album folder")
 	fs.BoolVar(&f.cfg.NoM3U, "no-m3u", cfg.NoM3U, "write no .m3u for playlists")
 	fs.BoolVar(&f.cfg.NoFallback, "no-fallback", cfg.NoFallback, "refuse a lower quality than asked for instead of taking the best available")
 	fs.StringVar(&f.cfg.FolderFormat, "folder-format", cfg.FolderFormat, "template for the album folder")
