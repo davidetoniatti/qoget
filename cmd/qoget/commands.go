@@ -73,13 +73,16 @@ func fetch(ctx context.Context, d *download.Downloader, l link.Link) (download.R
 func resolveTargets(targets []string) ([]link.Link, error) {
 	var links []link.Link
 	for _, target := range targets {
-		if l, err := link.Parse(target); err == nil {
+		l, parseErr := link.Parse(target)
+		if parseErr == nil {
 			links = append(links, l)
 			continue
 		}
+		if strings.Contains(target, "://") {
+			return nil, parseErr
+		}
 		data, readErr := os.ReadFile(target)
 		if readErr != nil {
-			_, parseErr := link.Parse(target)
 			return nil, fmt.Errorf("%q: %w; not a readable file either: %w", target, parseErr, readErr)
 		}
 		// Windows editors may open a UTF-8 file with a byte order mark.
