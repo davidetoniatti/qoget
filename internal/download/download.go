@@ -166,7 +166,7 @@ func (d *Downloader) Album(ctx context.Context, album *qobuz.Album) (Result, err
 			continue
 		}
 		rel := d.trackPath(album, track, format, perMedium[track.Medium], naming.Variables{})
-		outcome, err := d.fetchTrack(ctx, track, album, format, filepath.Join(dir, rel), cover,
+		outcome, err := d.fetchTrack(ctx, track, format, filepath.Join(dir, rel), cover,
 			fmt.Sprintf("[%d/%d]", i+1, len(album.Tracks)), tagsFor(album, track, perMedium[track.Medium]))
 		result.add(outcome)
 		if !errors.Is(err, errNameTaken) {
@@ -221,7 +221,7 @@ func (d *Downloader) Track(ctx context.Context, track *qobuz.Track) (Result, err
 	cover := d.cover(ctx, album, dir, !d.opts.NoCover)
 
 	rel := d.trackPath(album, track, format, album.TrackCount, naming.Variables{})
-	result, err := d.fetchTrack(ctx, track, album, format, filepath.Join(dir, rel), cover, "", tagsFor(album, track, album.TrackCount))
+	result, err := d.fetchTrack(ctx, track, format, filepath.Join(dir, rel), cover, "", tagsFor(album, track, album.TrackCount))
 	result.Dir = dir
 	if err == nil && result.Failed == 0 {
 		if err := d.opts.History.Add("track", track.ID); err != nil {
@@ -289,7 +289,7 @@ func (d *Downloader) Playlist(ctx context.Context, playlist *qobuz.Playlist) (Re
 
 		// Never kept: the folder holds tracks from many albums and has no cover of its own.
 		cover := d.cover(ctx, album, dir, false)
-		outcome, err := d.fetchTrack(ctx, track, album, format, filepath.Join(dir, rel), cover,
+		outcome, err := d.fetchTrack(ctx, track, format, filepath.Join(dir, rel), cover,
 			fmt.Sprintf("[%d/%d]", i+1, len(playlist.Tracks)), tagsFor(album, track, album.TrackCount))
 		result.add(outcome)
 		if !errors.Is(err, errNameTaken) {
@@ -391,7 +391,7 @@ func IsAlbum(album *qobuz.Album, artist string) bool {
 // fetchTrack writes one track, tags it, and reports what happened on Out. A file already
 // there is left alone: it was either downloaded before or put there on purpose. Unless this
 // run gave it to another track, in which case this one has nowhere to go.
-func (d *Downloader) fetchTrack(ctx context.Context, track *qobuz.Track, album *qobuz.Album, format qobuz.Format,
+func (d *Downloader) fetchTrack(ctx context.Context, track *qobuz.Track, format qobuz.Format,
 	path string, cover []byte, label string, tags *tag.Tags) (Result, error) {
 	name := filepath.Base(path)
 	if id, taken := d.given[path]; taken && id != track.ID {

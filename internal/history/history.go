@@ -45,14 +45,6 @@ func Open(path string) (*Store, error) {
 	return s, nil
 }
 
-// Path is where the history lives.
-func (s *Store) Path() string {
-	if s == nil {
-		return ""
-	}
-	return s.path
-}
-
 // Has reports whether kind:id has been downloaded before.
 func (s *Store) Has(kind, id string) bool {
 	if s == nil {
@@ -90,16 +82,6 @@ func (s *Store) Add(kind, id string) error {
 	}
 	s.seen[k] = true
 	return nil
-}
-
-// Len is how many entries the history holds.
-func (s *Store) Len() int {
-	if s == nil {
-		return 0
-	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	return len(s.seen)
 }
 
 // Purge deletes the file. A history that never existed is already purged.

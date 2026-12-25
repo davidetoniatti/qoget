@@ -65,14 +65,6 @@ func (f Format) Extension() string {
 	return "flac"
 }
 
-// Bitrate is the constant bitrate of a lossy format, in kbps, and zero for lossless.
-func (f Format) Bitrate() int {
-	if f == FormatMP3 {
-		return 320
-	}
-	return 0
-}
-
 // fallbacks lists the formats to try, best first, when f is refused.
 //
 // Only formats sharing f's container are offered. Dropping from FLAC to MP3 would change

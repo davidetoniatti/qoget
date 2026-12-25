@@ -25,9 +25,6 @@ type Link struct {
 	ID   string
 }
 
-// ErrNotQobuz means the URL is not on a Qobuz host.
-var ErrNotQobuz = errors.New("link: not a Qobuz URL")
-
 // Parse reads a Qobuz URL of any of the forms the store, the web player and the share
 // buttons produce:
 //
@@ -61,7 +58,7 @@ func Parse(raw string) (Link, error) {
 	}
 	host := strings.ToLower(u.Hostname())
 	if host != "qobuz.com" && !strings.HasSuffix(host, ".qobuz.com") {
-		return Link{}, fmt.Errorf("%w: %s", ErrNotQobuz, u.Hostname())
+		return Link{}, fmt.Errorf("link: not a Qobuz URL: %s", u.Hostname())
 	}
 
 	parts := strings.Split(strings.Trim(u.Path, "/"), "/")

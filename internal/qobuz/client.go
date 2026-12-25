@@ -173,17 +173,6 @@ func New(opts Options) *Client {
 	return c
 }
 
-// HasAuthToken reports whether the client carries an account token.
-func (c *Client) HasAuthToken() bool { return c.authToken != "" }
-
-// Credentials returns the app id and secrets in use, so a caller can keep them and skip
-// reading the player bundle next time. Empty until something has needed them.
-func (c *Client) Credentials() (appID string, secrets []string) {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	return c.appID, append([]string(nil), c.secrets...)
-}
-
 func orDuration(value, fallback time.Duration) time.Duration {
 	if value <= 0 {
 		return fallback
@@ -217,15 +206,9 @@ type Album struct {
 	Date    string // ISO 8601
 	UPC     string
 
-	// ArtistID and ArtistSlug are the artist's own page on Qobuz, which arrives with the album.
-	// Either can be empty on an album Qobuz credits to nobody in particular.
-	ArtistID   string
-	ArtistSlug string
-
 	// TrackCount is what Qobuz claims, which is not necessarily what the listing contains.
 	TrackCount int
 	MediaCount int
-	Duration   time.Duration
 
 	MaxBitDepth   int
 	MaxSampleRate float64
@@ -710,7 +693,6 @@ func (c *Client) get(ctx context.Context, path string, query url.Values, out any
 // apiMessage pulls the explanation out of an error response, falling back to the body.
 func apiMessage(body []byte) string {
 	var envelope struct {
-		Code    int    `json:"code"`
 		Message string `json:"message"`
 	}
 	if err := json.Unmarshal(body, &envelope); err == nil && envelope.Message != "" {
@@ -736,7 +718,6 @@ type albumJSON struct {
 	UPC             string     `json:"upc"`
 	TracksCount     int        `json:"tracks_count"`
 	MediaCount      int        `json:"media_count"`
-	Duration        int        `json:"duration"`
 	MaxBitDepth     int        `json:"maximum_bit_depth"`
 	MaxSampleRate   float64    `json:"maximum_sampling_rate"`
 	Streamable      bool       `json:"streamable"`
@@ -774,10 +755,6 @@ type trackJSON struct {
 
 type named struct {
 	Name string `json:"name"`
-
-	// ID and Slug compose the artist's page (/interpreter/<slug>/<id>).
-	ID   flexString `json:"id"`
-	Slug string     `json:"slug"`
 }
 
 func (n *named) name() string {
@@ -785,20 +762,6 @@ func (n *named) name() string {
 		return ""
 	}
 	return n.Name
-}
-
-func (n *named) id() string {
-	if n == nil {
-		return ""
-	}
-	return string(n.ID)
-}
-
-func (n *named) slug() string {
-	if n == nil {
-		return ""
-	}
-	return n.Slug
 }
 
 // coverURL prefers the largest artwork offered; the smaller sizes are thumbnails, and a
@@ -821,15 +784,12 @@ func (a albumJSON) album() Album {
 		Title:           a.Title,
 		Version:         a.Version,
 		Artist:          a.Artist.name(),
-		ArtistID:        a.Artist.id(),
-		ArtistSlug:      a.Artist.slug(),
 		Label:           a.Label.name(),
 		Genre:           a.Genre.name(),
 		Date:            orDefault(a.Date, a.DateStream),
 		UPC:             a.UPC,
 		TrackCount:      a.TracksCount,
 		MediaCount:      a.MediaCount,
-		Duration:        time.Duration(a.Duration) * time.Second,
 		MaxBitDepth:     a.MaxBitDepth,
 		MaxSampleRate:   a.MaxSampleRate,
 		Image:           a.coverURL(),

@@ -31,12 +31,12 @@ func TestParseFormat(t *testing.T) {
 }
 
 func TestFormatContainer(t *testing.T) {
-	if FormatMP3.Extension() != "mp3" || FormatMP3.Bitrate() != 320 {
-		t.Error("MP3 should be an mp3 at 320 kbps")
+	if FormatMP3.Extension() != "mp3" {
+		t.Error("MP3 should have the mp3 extension")
 	}
 	for _, format := range []Format{FormatFLAC, FormatFLAC96, FormatHiRes} {
-		if format.Extension() != "flac" || format.Bitrate() != 0 {
-			t.Errorf("%s should be a lossless flac", format)
+		if format.Extension() != "flac" {
+			t.Errorf("%s should have the flac extension", format)
 		}
 	}
 	if Format(99).Valid() {

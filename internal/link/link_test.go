@@ -1,7 +1,6 @@
 package link_test
 
 import (
-	"errors"
 	"testing"
 
 	"github.com/davidetoniatti/qoget/internal/link"
@@ -58,13 +57,10 @@ func TestParseRefusesWhatItCannotUse(t *testing.T) {
 		"https://www.qobuz.com/it-it/album",
 		"https://www.qobuz.com/it-it/magazine/some-article/123",
 		"genre:rock",
+		"https://open.spotify.com/album/abc",
 	} {
 		if _, err := link.Parse(in); err == nil {
 			t.Errorf("Parse(%q) should have failed", in)
 		}
-	}
-	_, err := link.Parse("https://open.spotify.com/album/abc")
-	if !errors.Is(err, link.ErrNotQobuz) {
-		t.Errorf("a Spotify URL: error = %v, want ErrNotQobuz", err)
 	}
 }

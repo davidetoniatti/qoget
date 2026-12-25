@@ -165,7 +165,6 @@ func parseArgs(fs *flag.FlagSet, args []string) ([]string, error) {
 type session struct {
 	client     *qobuz.Client
 	downloader *download.Downloader
-	history    *history.Store
 }
 
 func (env *environment) session(f *downloadFlags) (*session, error) {
@@ -217,7 +216,7 @@ func (env *environment) session(f *downloadFlags) (*session, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &session{client: client, downloader: downloader, history: store}, nil
+	return &session{client: client, downloader: downloader}, nil
 }
 
 func isTerminal(w io.Writer) bool {

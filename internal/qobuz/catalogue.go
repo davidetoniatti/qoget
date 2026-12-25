@@ -14,7 +14,6 @@ type User struct {
 	ID          string
 	Email       string
 	DisplayName string
-	Country     string
 
 	// Offer is the plan ("studio", "sublime", ...) and EndDate when it runs out; Canceled
 	// means it will not renew. Credential is the label Qobuz puts on what the account may
@@ -35,7 +34,6 @@ func (c *Client) User(ctx context.Context) (*User, error) {
 		ID           flexString `json:"id"`
 		Email        string     `json:"email"`
 		DisplayName  string     `json:"display_name"`
-		Country      string     `json:"country_code"`
 		Subscription *struct {
 			Offer    string `json:"offer"`
 			EndDate  string `json:"end_date"`
@@ -53,7 +51,6 @@ func (c *Client) User(ctx context.Context) (*User, error) {
 		ID:          string(response.ID),
 		Email:       response.Email,
 		DisplayName: response.DisplayName,
-		Country:     response.Country,
 	}
 	if response.Subscription != nil {
 		user.Offer = response.Subscription.Offer
@@ -195,7 +192,6 @@ func (c *Client) SearchArtists(ctx context.Context, query string, limit int) ([]
 
 // Label is a record label with every album the store lists under it.
 type Label struct {
-	ID     string
 	Name   string
 	Albums []Album
 }
@@ -205,7 +201,7 @@ func (c *Client) Label(ctx context.Context, id string) (*Label, error) {
 	if strings.TrimSpace(id) == "" {
 		return nil, errors.New("qobuz: empty label id")
 	}
-	label := &Label{ID: id}
+	label := &Label{}
 	for offset := 0; ; offset += pageLimit {
 		var response struct {
 			Name   string `json:"name"`

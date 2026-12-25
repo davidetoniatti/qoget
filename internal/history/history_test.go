@@ -35,8 +35,8 @@ func TestHistoryRemembersAcrossOpens(t *testing.T) {
 	if !again.Has("album", "a1") || !again.Has("track", "t1") || again.Has("track", "a1") {
 		t.Errorf("reopened history lost entries")
 	}
-	if again.Len() != 2 {
-		t.Errorf("Len = %d, want 2: a duplicate Add must not write twice", again.Len())
+	if data, _ := os.ReadFile(path); string(data) != "album:a1\ntrack:t1\n" {
+		t.Errorf("file = %q: a duplicate Add must not write twice", data)
 	}
 
 	if err := history.Purge(path); err != nil {
@@ -52,7 +52,7 @@ func TestHistoryRemembersAcrossOpens(t *testing.T) {
 
 func TestNilStoreIsHarmless(t *testing.T) {
 	var s *history.Store
-	if s.Has("album", "x") || s.Add("album", "x") != nil || s.Len() != 0 {
+	if s.Has("album", "x") || s.Add("album", "x") != nil {
 		t.Error("a nil store should remember nothing and fail nothing")
 	}
 }
