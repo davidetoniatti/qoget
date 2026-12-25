@@ -1,7 +1,6 @@
 package qobuz
 
 import (
-	"context"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -28,15 +27,16 @@ func (e *statusError) Error() string {
 
 // worthRepeating reports whether a failed attempt at one file is worth making again.
 //
-// Stated by what may not be repeated: an answer Qobuz has given, a failure writing the file, and a
-// caller that has stopped asking. Everything left is the network or a server having a bad
-// minute, which is precisely what another attempt is for, and what an unrepeatable failure
-// costs by being retried is two more attempts against a local error.
+// Stated by what may not be repeated: an answer Qobuz has given and a failure writing the
+// file. Everything left is the network or a server having a bad minute, which is precisely
+// what another attempt is for, and what an unrepeatable failure costs by being retried is two
+// more attempts against a local error.
+//
+// A caller that has stopped asking cannot be told from here: a request that ran out of its
+// own time reports the same context.DeadlineExceeded. Only the caller's context knows.
 func worthRepeating(err error) bool {
 	switch {
 	case err == nil:
-		return false
-	case errors.Is(err, context.Canceled), errors.Is(err, context.DeadlineExceeded):
 		return false
 	case errors.Is(err, ErrUnavailable), errors.Is(err, ErrNoAuthToken), errors.Is(err, ErrWrongContainer):
 		return false

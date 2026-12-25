@@ -36,7 +36,7 @@ func (c *Client) Fetch(ctx context.Context, trackID string, format Format, path 
 		if err == nil {
 			return file, nil
 		}
-		if !worthRepeating(err) {
+		if ctx.Err() != nil || !worthRepeating(err) {
 			return nil, err
 		}
 	}
