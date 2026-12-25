@@ -321,3 +321,18 @@ func TestSearchesRefuseANumberOfResultsBelowOne(t *testing.T) {
 		t.Errorf("%d requests, want none", len(*requests))
 	}
 }
+
+func TestSearchNamesTheAlbumArtistOfATrackWithoutAPerformer(t *testing.T) {
+	stubQobuz(t, `{"tracks":{"items":[
+		{"id":1,"title":"First Song","album":{"id":"a1","title":"Some Album","artist":{"name":"Album Artist"}}},
+		{"id":2,"title":"Second Song","performer":{"name":"Guest"},"album":{"id":"a1","title":"Some Album","artist":{"name":"Album Artist"}}}]}}`)
+	env, out := testEnvironment(t, strings.NewReader("q\n"))
+	if err := env.search(context.Background(), []string{"-t", "track", "song"}); err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"1. Album Artist - First Song", "2. Guest - Second Song"} {
+		if !strings.Contains(out.String(), want) {
+			t.Errorf("no %q in:\n%s", want, out)
+		}
+	}
+}

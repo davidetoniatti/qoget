@@ -309,11 +309,12 @@ func (s *session) find(ctx context.Context, w io.Writer, kind, query string, lim
 			return nil, err
 		}
 		for i, track := range tracks {
-			album := ""
+			performer, album := track.Performer, ""
 			if track.Album != nil {
+				performer = cmp.Or(performer, track.Album.Artist)
 				album = fmt.Sprintf("  [%s - %s (%s)]", track.Album.Artist, track.Album.FullTitle(), track.Album.Year())
 			}
-			fmt.Fprintf(w, "%3d. %s - %s  %s%s\n", i+1, track.Performer, track.FullTitle(), clock(track.Duration), album)
+			fmt.Fprintf(w, "%3d. %s - %s  %s%s\n", i+1, performer, track.FullTitle(), clock(track.Duration), album)
 			links = append(links, link.Link{Kind: link.Track, ID: track.ID})
 		}
 	case "artist", "artists":
