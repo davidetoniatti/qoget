@@ -216,6 +216,55 @@ func TestDirectoryMayStartAtHome(t *testing.T) {
 	}
 }
 
+// Without a home directory the token, the history and the music would land wherever qoget was
+// started; it stops instead, unless told where they go.
+func TestNothingFallsBackToTheCurrentDirectory(t *testing.T) {
+	stubQobuz(t, `{"id":1,"title":"Some Track","tracks":{"items":[]}}`)
+	elsewhere := t.TempDir()
+	for _, tc := range []struct {
+		settings, configHome string
+		args                 []string
+		refused              bool
+	}{
+		{"", "", []string{"help"}, false},
+		{"", "", []string{"version"}, false},
+		{"", "", []string{"login", "-token", "tok"}, true},
+		{"", "", []string{"config", "set", "limit", "5"}, true},
+		{"", "", []string{"history"}, true},
+		{"config.json", "", []string{"config", "set", "limit", "5"}, false},
+		{"config.json", "", []string{"history"}, true},
+		{"config.json", "", []string{"dl", "-d", elsewhere, "track:1"}, true},
+		{"config.json", "", []string{"dl", "-d", elsewhere, "-no-db", "track:1"}, false},
+		{"", "xdg", []string{"config", "set", "limit", "5"}, false},
+		{"", "xdg", []string{"config", "show"}, false},
+		{"", "xdg", []string{"history"}, false},
+		{"", "xdg", []string{"dl", "-d", elsewhere, "track:1"}, false},
+		{"", "xdg", []string{"dl", "track:1"}, true},
+	} {
+		dir := t.TempDir()
+		for name, value := range map[string]string{"QOGET_CONFIG": tc.settings, "XDG_CONFIG_HOME": tc.configHome} {
+			if value != "" {
+				value = filepath.Join(dir, value)
+			}
+			t.Setenv(name, value)
+		}
+		for _, name := range []string{"HOME", "USERPROFILE", "QOGET_QUALITY", "QOGET_DIRECTORY"} {
+			t.Setenv(name, "")
+		}
+		t.Setenv("QOGET_AUTH_TOKEN", "tok")
+		here := t.TempDir()
+		t.Chdir(here)
+
+		err := run(tc.args, strings.NewReader(""), io.Discard, io.Discard)
+		if refused := err != nil && strings.Contains(err.Error(), "no home directory"); refused != tc.refused {
+			t.Errorf("%q with settings %q, config home %q: err = %v, want it refused: %v", tc.args, tc.settings, tc.configHome, err, tc.refused)
+		}
+		if entries, _ := os.ReadDir(here); len(entries) != 0 {
+			t.Errorf("%q left %v in the current directory", tc.args, entries)
+		}
+	}
+}
+
 func TestLuckySearchesOnlyForTheQuery(t *testing.T) {
 	requests := stubQobuz(t, `{"tracks":{"items":[]}}`)
 	env, _ := testEnvironment(t, strings.NewReader(""))

@@ -58,8 +58,8 @@ func TestSaveLoadAndEnvironment(t *testing.T) {
 		t.Errorf("quality = %q, want the environment to win", loaded.Quality)
 	}
 	home, _ := os.UserHomeDir()
-	if dir := config.ExpandHome(loaded.Directory); dir != filepath.Join(home, "dl") {
-		t.Errorf("directory = %q, want ~ expanded", dir)
+	if dir, err := config.ExpandHome(loaded.Directory); err != nil || dir != filepath.Join(home, "dl") {
+		t.Errorf("directory = %q, want ~ expanded (%v)", dir, err)
 	}
 	if red := loaded.Redacted(); strings.Contains(red.AuthToken, "tok") || !strings.Contains(red.AuthToken, "set") {
 		t.Errorf("Redacted still shows the token: %q", red.AuthToken)

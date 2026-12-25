@@ -42,7 +42,7 @@ type Config struct {
 // Default is the configuration a fresh install runs with.
 func Default() *Config {
 	return &Config{
-		Directory:    filepath.Join(homeDir(), "Music", "Qobuz Downloads"),
+		Directory:    "~/Music/Qobuz Downloads",
 		Quality:      "flac-24-192",
 		Limit:        20,
 		FolderFormat: naming.DefaultFolder,
@@ -53,24 +53,31 @@ func Default() *Config {
 
 // Path is where the settings file lives: $QOGET_CONFIG, else
 // $XDG_CONFIG_HOME/qoget/config.json, else ~/.config/qoget/config.json.
-func Path() string {
+func Path() (string, error) {
 	if p := os.Getenv("QOGET_CONFIG"); p != "" {
-		return p
+		return p, nil
 	}
-	return filepath.Join(Dir(), "config.json")
+	dir, err := Dir()
+	return filepath.Join(dir, "config.json"), err
 }
 
-// Dir is the directory the settings and the download history live in.
-func Dir() string {
+// Dir is the directory the settings and the download history live in. Without a home it is
+// an error rather than the current directory, where the token could end up in a project.
+func Dir() (string, error) {
 	if xdg := os.Getenv("XDG_CONFIG_HOME"); xdg != "" {
-		return filepath.Join(xdg, "qoget")
+		return filepath.Join(xdg, "qoget"), nil
 	}
-	return filepath.Join(homeDir(), ".config", "qoget")
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return "", fmt.Errorf("config: no home directory to keep the settings and the history in (%w): set XDG_CONFIG_HOME", err)
+	}
+	return filepath.Join(home, ".config", "qoget"), nil
 }
 
 // HistoryPath is where the list of downloaded ids lives.
-func HistoryPath() string {
-	return filepath.Join(Dir(), "downloaded.txt")
+func HistoryPath() (string, error) {
+	dir, err := Dir()
+	return filepath.Join(dir, "downloaded.txt"), err
 }
 
 // LoadFile reads the settings at path over the defaults, as written there: it is what to
@@ -243,18 +250,14 @@ func (c *Config) Redacted() *Config {
 	return &out
 }
 
-func homeDir() string {
+// ExpandHome replaces the ~ a path may start with by the home directory.
+func ExpandHome(p string) (string, error) {
+	if p != "~" && !strings.HasPrefix(p, "~/") {
+		return p, nil
+	}
 	home, err := os.UserHomeDir()
 	if err != nil {
-		return "."
+		return "", fmt.Errorf("config: no home directory for %s (%w): give a full path", p, err)
 	}
-	return home
-}
-
-// ExpandHome replaces the ~ a path may start with by the home directory.
-func ExpandHome(p string) string {
-	if p == "~" || strings.HasPrefix(p, "~/") {
-		return filepath.Join(homeDir(), strings.TrimPrefix(p, "~"))
-	}
-	return p
+	return filepath.Join(home, strings.TrimPrefix(p, "~")), nil
 }

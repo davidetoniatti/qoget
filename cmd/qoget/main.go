@@ -62,7 +62,11 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) error {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
-	env := &environment{stdin: stdin, stdout: stdout, stderr: stderr, configPath: config.Path()}
+	configPath, err := config.Path()
+	if err != nil && args[0] != "version" {
+		return err
+	}
+	env := &environment{stdin: stdin, stdout: stdout, stderr: stderr, configPath: configPath}
 	switch command, rest := args[0], args[1:]; command {
 	case "dl", "download":
 		return env.download(ctx, rest)
@@ -170,9 +174,18 @@ func (env *environment) session(f *downloadFlags) (*session, error) {
 		return nil, err
 	}
 
+	directory, err := config.ExpandHome(f.cfg.Directory)
+	if err != nil {
+		return nil, err
+	}
+
 	var store *history.Store
 	if !f.cfg.NoHistory {
-		if store, err = history.Open(config.HistoryPath()); err != nil {
+		path, err := config.HistoryPath()
+		if err != nil {
+			return nil, err
+		}
+		if store, err = history.Open(path); err != nil {
 			return nil, err
 		}
 	}
@@ -183,7 +196,7 @@ func (env *environment) session(f *downloadFlags) (*session, error) {
 	})
 	downloader, err := download.New(download.Options{
 		Client:        client,
-		Directory:     config.ExpandHome(f.cfg.Directory),
+		Directory:     directory,
 		Quality:       format,
 		NoFallback:    f.cfg.NoFallback,
 		FolderFormat:  f.cfg.FolderFormat,

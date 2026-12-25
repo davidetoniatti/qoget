@@ -251,7 +251,10 @@ func (env *environment) history(args []string) error {
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
-	path := config.HistoryPath()
+	path, err := config.HistoryPath()
+	if err != nil {
+		return err
+	}
 	if purge {
 		if err := history.Purge(path); err != nil {
 			return err
