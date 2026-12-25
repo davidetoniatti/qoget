@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/davidetoniatti/qoget/internal/config"
 	"github.com/davidetoniatti/qoget/internal/download"
 	"github.com/davidetoniatti/qoget/internal/link"
 	"github.com/davidetoniatti/qoget/internal/qobuz"
@@ -198,6 +199,9 @@ func (env *environment) search(ctx context.Context, args []string) error {
 	fs, f, err := env.newFlagSet("search", "search [flags] <query>")
 	if err != nil {
 		return err
+	}
+	if f.cfg.Limit <= 0 { // from the file, which may be edited by hand
+		f.cfg.Limit = config.Default().Limit
 	}
 	var kind string
 	var limit int

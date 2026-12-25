@@ -339,6 +339,17 @@ func TestSearchesRefuseANumberOfResultsBelowOne(t *testing.T) {
 	if len(*requests) != 0 {
 		t.Errorf("%d requests, want none", len(*requests))
 	}
+
+	// The settings file may hold one too, which nobody typed.
+	if err := os.WriteFile(env.configPath, []byte(`{"auth_token":"tok","limit":0}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := env.search(context.Background(), []string{"song"}); err != nil {
+		t.Fatalf("search with a limit of 0 in the settings: %v", err)
+	}
+	if got := (*requests)[0].URL.Query().Get("limit"); got != "20" {
+		t.Errorf("asked for %s results, want the default 20", got)
+	}
 }
 
 func TestSearchNamesTheAlbumArtistOfATrackWithoutAPerformer(t *testing.T) {
