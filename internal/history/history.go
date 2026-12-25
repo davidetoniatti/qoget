@@ -62,11 +62,15 @@ func (s *Store) Add(kind, id string) error {
 	if err := os.MkdirAll(filepath.Dir(s.path), 0o755); err != nil {
 		return fmt.Errorf("history: %w", err)
 	}
-	f, err := os.OpenFile(s.path, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o644)
+	f, err := os.OpenFile(s.path, os.O_APPEND|os.O_CREATE|os.O_RDWR, 0o644)
 	if err != nil {
 		return fmt.Errorf("history: %w", err)
 	}
-	_, err = f.WriteString(k + "\n")
+	line := k + "\n"
+	if !atLineStart(f) {
+		line = "\n" + line
+	}
+	_, err = f.WriteString(line)
 	if closeErr := f.Close(); err == nil {
 		err = closeErr
 	}
@@ -75,6 +79,22 @@ func (s *Store) Add(kind, id string) error {
 	}
 	s.seen[k] = true
 	return nil
+}
+
+// atLineStart reports whether what is appended to f starts a line of its own: an editor may
+// have left the last one without its newline. When f cannot tell, the answer is no, since a
+// blank line does no harm.
+func atLineStart(f *os.File) bool {
+	info, err := f.Stat()
+	if err != nil {
+		return false
+	}
+	if info.Size() == 0 {
+		return true
+	}
+	last := make([]byte, 1)
+	_, err = f.ReadAt(last, info.Size()-1)
+	return err == nil && last[0] == '\n'
 }
 
 // Purge deletes the file. A history that never existed is already purged.
