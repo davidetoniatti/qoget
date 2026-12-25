@@ -201,11 +201,12 @@ func (env *environment) configure(args []string) error {
 	}
 	switch args[0] {
 	case "show":
-		data, err := json.MarshalIndent(cfg.Redacted(), "", "  ")
-		if err != nil {
+		out := json.NewEncoder(env.stdout)
+		out.SetEscapeHTML(false)
+		out.SetIndent("", "  ")
+		if err := out.Encode(cfg.Redacted()); err != nil {
 			return err
 		}
-		fmt.Fprintln(env.stdout, string(data))
 		fmt.Fprintf(env.stdout, "\n%s\n", env.configPath)
 		return nil
 	case "set":

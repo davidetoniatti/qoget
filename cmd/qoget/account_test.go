@@ -39,7 +39,7 @@ func TestSavingLeavesTheEnvironmentOut(t *testing.T) {
 			}
 			t.Setenv("QOGET_AUTH_TOKEN", "ENVTOKEN")
 			t.Setenv("QOGET_QUALITY", "mp3-320")
-			t.Setenv("QOGET_DIRECTORY", "/env")
+			t.Setenv("QOGET_DIRECTORY", "/env/R&B")
 			if err := tc.command(env); err != nil {
 				t.Fatal(err)
 			}
@@ -62,8 +62,10 @@ func TestSavingLeavesTheEnvironmentOut(t *testing.T) {
 			if err := env.configure([]string{"show"}); err != nil {
 				t.Fatal(err)
 			}
-			if !strings.Contains(out.String(), `"quality": "mp3-320"`) || !strings.Contains(out.String(), `"directory": "/env"`) {
-				t.Errorf("config show hides what the environment sets:\n%s", out)
+			for _, want := range []string{`"quality": "mp3-320"`, `"directory": "/env/R&B"`, `"auth_token": "<set, 8 characters>"`} {
+				if !strings.Contains(out.String(), want) {
+					t.Errorf("config show lacks %s, which the environment sets:\n%s", want, out)
+				}
 			}
 		})
 	}
