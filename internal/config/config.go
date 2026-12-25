@@ -9,6 +9,7 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -162,14 +163,29 @@ func BackUp(path string) (string, error) {
 	return backup, nil
 }
 
-// write replaces the file at path, or the one a link there points at. The new one is made
-// beside it and renamed over it: the token never enters a file others may read or have open,
-// and an interruption leaves the old one whole.
+// write puts data in the file at path, or in the one a link there points at. A file private
+// to its owner is written in place, which keeps the owner and works where a rename does not: on
+// a file mounted by itself, or in a read-only directory. The token must not enter one that
+// others may read or have open, so that is replaced.
 func write(path string, data []byte) error {
-	target, err := filepath.EvalSymlinks(path)
-	if errors.Is(err, os.ErrNotExist) {
+	info, err := os.Stat(path)
+	if errors.Is(err, os.ErrNotExist) || err == nil && info.Mode().Perm()&0o077 == 0 {
 		return os.WriteFile(path, data, 0o600)
 	}
+	if err != nil {
+		return err
+	}
+	err = replace(path, data)
+	if err != nil && runtime.GOOS != "windows" { // where the mode is made up and every file is replaced
+		return fmt.Errorf("others can read %s, so it has to be replaced, and it cannot be (%w): make it private with chmod 600 and try again", path, err)
+	}
+	return err
+}
+
+// replace makes a new file beside the one at path, or the one a link there points at, and
+// renames it over that.
+func replace(path string, data []byte) error {
+	target, err := filepath.EvalSymlinks(path)
 	if err != nil {
 		return err
 	}
