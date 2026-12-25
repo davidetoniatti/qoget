@@ -340,6 +340,10 @@ func (s *session) fetchAll(ctx context.Context, w io.Writer, links []link.Link) 
 		total.Add(result)
 		if err != nil {
 			failures = append(failures, fmt.Errorf("%s %s: %w", l.Kind, l.ID, err))
+			// Nothing is known of a link that could not be read, not even how many tracks it has.
+			if result == (download.Result{}) {
+				total.Failed++
+			}
 		}
 		if ctx.Err() != nil {
 			break

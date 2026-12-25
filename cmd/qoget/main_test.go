@@ -177,7 +177,7 @@ func TestNoFallbackFetchesNothingLower(t *testing.T) {
 			streams.Store(0)
 			env, out := testEnvironment(t, strings.NewReader(""))
 			err := env.download(context.Background(), []string{"album:a1", "-no-cover", "-no-fallback"})
-			if err == nil || streams.Load() != 0 || !strings.Contains(out.String(), "flac-16, not") {
+			if err == nil || streams.Load() != 0 || !strings.Contains(out.String(), "flac-16, not") || !strings.Contains(out.String(), " 1 failed") {
 				t.Errorf("err = %v, %d streams fetched, want the quality refused:\n%s", err, streams.Load(), out)
 			}
 
@@ -283,5 +283,13 @@ func TestLuckySearchesOnlyForTheQuery(t *testing.T) {
 	u := (*requests)[0].URL
 	if !strings.HasSuffix(u.Path, "/track/search") || u.Query().Get("query") != "song title -live" {
 		t.Errorf("searched %s for %q", u.Path, u.Query().Get("query"))
+	}
+}
+
+func TestSummaryCountsALinkThatCannotBeRead(t *testing.T) {
+	env, out := testEnvironment(t, strings.NewReader(""))
+	err := env.download(context.Background(), []string{"album:a1", "track:1"})
+	if err == nil || !strings.Contains(out.String(), "0 downloaded, 0 skipped, 2 failed") {
+		t.Errorf("err = %v, want both links counted as failed:\n%s", err, out)
 	}
 }
