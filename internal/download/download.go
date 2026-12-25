@@ -64,7 +64,16 @@ type Options struct {
 // Downloader fetches albums, tracks, playlists, artists and labels.
 type Downloader struct {
 	opts Options
+
+	// given is the id of the track each path belongs to in this run, which is what tells a
+	// track met again from another one that the templates give the same name.
+	given map[string]string
 }
+
+// errNameTaken names {tracknumber} because it is the one variable that differs for every
+// track of a disc and of a playlist, and {id} because it is the album's.
+var errNameTaken = errors.New("another track was already given this name: " +
+	"add {tracknumber} to the track template, or {id} to the folder template if they are on different albums")
 
 // New checks the options and builds a Downloader.
 func New(opts Options) (*Downloader, error) {
@@ -89,7 +98,7 @@ func New(opts Options) (*Downloader, error) {
 	if opts.Out == nil {
 		opts.Out = io.Discard
 	}
-	return &Downloader{opts: opts}, nil
+	return &Downloader{opts: opts, given: map[string]string{}}, nil
 }
 
 // Result is what one download did.
@@ -151,10 +160,12 @@ func (d *Downloader) Album(ctx context.Context, album *qobuz.Album) (Result, err
 			continue
 		}
 		rel := d.trackPath(album, track, format, perMedium[track.Medium], naming.Variables{})
-		names = append(names, rel)
 		outcome, err := d.fetchTrack(ctx, track, album, format, filepath.Join(dir, rel), cover,
 			fmt.Sprintf("[%d/%d]", i+1, len(album.Tracks)), tagsFor(album, track, perMedium[track.Medium]))
 		result.add(outcome)
+		if !errors.Is(err, errNameTaken) {
+			names = append(names, rel)
+		}
 		if err != nil {
 			failures = append(failures, fmt.Errorf("%s: %w", rel, err))
 		}
@@ -260,13 +271,15 @@ func (d *Downloader) Playlist(ctx context.Context, playlist *qobuz.Playlist) (Re
 		rel := d.trackPath(album, track, format, album.TrackCount, extra)
 		// Flat: a playlist is one folder, whatever discs its tracks came from.
 		rel = filepath.Base(rel)
-		names = append(names, rel)
 
 		// Never kept: the folder holds tracks from many albums and has no cover of its own.
 		cover := d.cover(ctx, album, dir, false)
 		outcome, err := d.fetchTrack(ctx, track, album, format, filepath.Join(dir, rel), cover,
 			fmt.Sprintf("[%d/%d]", i+1, len(playlist.Tracks)), tagsFor(album, track, album.TrackCount))
 		result.add(outcome)
+		if !errors.Is(err, errNameTaken) {
+			names = append(names, rel)
+		}
 		if err != nil {
 			failures = append(failures, fmt.Errorf("%s: %w", rel, err))
 		}
@@ -361,10 +374,16 @@ func IsAlbum(album *qobuz.Album, artist string) bool {
 }
 
 // fetchTrack writes one track, tags it, and reports what happened on Out. A file already
-// there is left alone: it was either downloaded before or put there on purpose.
+// there is left alone: it was either downloaded before or put there on purpose. Unless this
+// run gave it to another track, in which case this one has nowhere to go.
 func (d *Downloader) fetchTrack(ctx context.Context, track *qobuz.Track, album *qobuz.Album, format qobuz.Format,
 	path string, cover []byte, label string, tags *tag.Tags) (Result, error) {
 	name := filepath.Base(path)
+	if id, taken := d.given[path]; taken && id != track.ID {
+		d.printf("  %s %s: failed: %v\n", label, name, errNameTaken)
+		return Result{Failed: 1}, errNameTaken
+	}
+	d.given[path] = track.ID
 	if info, err := os.Stat(path); err == nil && info.Size() > 0 {
 		d.printf("  %s %s: already on disk\n", label, name)
 		return Result{Skipped: 1}, nil

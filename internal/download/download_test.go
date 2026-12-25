@@ -524,3 +524,72 @@ func TestCustomTemplates(t *testing.T) {
 		t.Error(err)
 	}
 }
+
+// Two tracks that end up under one name are two tracks: the second is missing, not already
+// there, and its album is not complete.
+func TestDifferentTracksUnderOneNameAreACollision(t *testing.T) {
+	reissue := firstAlbum()
+	reissue.ID, reissue.UPC = "reissue", "0000000000003"
+	reissue.Tracks = []qobuztest.Track{
+		{ID: 900000011, Title: "Opening Track", Seconds: 300, Position: 1, Medium: 1},
+		{ID: 900000012, Title: "Second Track", Seconds: 400, Position: 2, Medium: 1},
+	}
+	stub := qobuztest.New(firstAlbum(), reissue)
+	stub.ArtistName = "Some Band"
+	stub.ArtistAlbums = []string{"abc123def456g", "reissue"}
+	h := start(t, stub, qobuz.Options{})
+	store, err := history.Open(filepath.Join(t.TempDir(), "h.txt"))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	d := h.downloader(t, func(o *download.Options) { o.History = store })
+	result, err := d.ArtistByID(context.Background(), "50505")
+	if err == nil || !strings.Contains(err.Error(), "{id}") {
+		t.Errorf("error = %v, want one naming a variable that tells the albums apart", err)
+	}
+	if result.Downloaded != 2 || result.Skipped != 0 || result.Failed != 2 {
+		t.Errorf("result = %+v, want 2 downloaded and 2 failed", result)
+	}
+	if !store.Has("album", "abc123def456g") || store.Has("album", "reissue") {
+		t.Error("only the first album is complete")
+	}
+
+	// What the error suggests has to work.
+	apart := h.downloader(t, func(o *download.Options) { o.History = store; o.FolderFormat = "{album} {id}" })
+	if result, err := apart.ArtistByID(context.Background(), "50505"); err != nil || result.Downloaded != 2 {
+		t.Errorf("with {id} in the folder template: %+v, %v; want the reissue downloaded", result, err)
+	}
+}
+
+func TestACollisionInsideAnAlbumIsListedOnce(t *testing.T) {
+	album := firstAlbum()
+	album.Tracks[1].Title = album.Tracks[0].Title
+	h := start(t, qobuztest.New(album), qobuz.Options{})
+	d := h.downloader(t, func(o *download.Options) { o.TrackFormat = "{tracktitle}"; o.AlbumM3U = true })
+
+	result, err := d.AlbumByID(context.Background(), album.ID)
+	if err == nil || !strings.Contains(err.Error(), "{tracknumber}") {
+		t.Errorf("error = %v, want one naming a variable that tells the tracks apart", err)
+	}
+	if result.Downloaded != 1 || result.Failed != 1 {
+		t.Errorf("result = %+v, want 1 downloaded and 1 failed", result)
+	}
+	m3u, err := os.ReadFile(filepath.Join(result.Dir, filepath.Base(result.Dir)+".m3u"))
+	if err != nil || string(m3u) != "#EXTM3U\nOpening Track.flac\n" {
+		t.Errorf("m3u = %q, %v; want the one file listed once", m3u, err)
+	}
+}
+
+func TestTheSameTrackMetAgainIsSkipped(t *testing.T) {
+	stub := qobuztest.New(firstAlbum())
+	stub.Playlists["77"] = qobuztest.Playlist{ID: "77", Name: "Mix",
+		Tracks: [][2]string{{"abc123def456g", "900000001"}, {"abc123def456g", "900000001"}}}
+	h := start(t, stub, qobuz.Options{})
+	d := h.downloader(t, func(o *download.Options) { o.TrackFormat = "{tracktitle}" })
+
+	result, err := d.PlaylistByID(context.Background(), "77")
+	if err != nil || result.Downloaded != 1 || result.Skipped != 1 {
+		t.Errorf("result = %+v, %v; want 1 downloaded and 1 skipped", result, err)
+	}
+}
