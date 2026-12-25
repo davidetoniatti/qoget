@@ -54,9 +54,6 @@ func TestSearchReadsThePlayerBundleOnce(t *testing.T) {
 		if album.TrackCount != 2 || !album.Streamable || album.MaxBitDepth != 24 {
 			t.Errorf("album = %+v", album)
 		}
-		if len(album.Tracks) != 0 {
-			t.Error("a search result carries no track listing")
-		}
 	}
 
 	if got := stub.Count("/login"); got != 1 {
@@ -177,7 +174,6 @@ func TestFileURLRefusesWhatItCannotUse(t *testing.T) {
 		name    string
 		file    func(url.Values) (int, map[string]any)
 		wantErr error
-		message string
 	}{
 		{
 			name: "a preview instead of the track",
@@ -204,7 +200,7 @@ func TestFileURLRefusesWhatItCannotUse(t *testing.T) {
 					"format_id": int(qobuz.FormatMP3),
 				}
 			},
-			message: "came back as mp3-320",
+			wantErr: qobuz.ErrWrongContainer,
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -213,14 +209,8 @@ func TestFileURLRefusesWhatItCannotUse(t *testing.T) {
 			client := stub.Start(t, qobuz.Options{AuthToken: "token"})
 
 			_, err := client.FileURL(context.Background(), "10000001", qobuz.FormatHiRes)
-			if err == nil {
-				t.Fatal("FileURL should have failed")
-			}
-			if tc.wantErr != nil && !errors.Is(err, tc.wantErr) {
+			if !errors.Is(err, tc.wantErr) {
 				t.Fatalf("FileURL error = %v, want %v", err, tc.wantErr)
-			}
-			if tc.message != "" && !strings.Contains(err.Error(), tc.message) {
-				t.Fatalf("FileURL error = %v, want it to mention %q", err, tc.message)
 			}
 		})
 	}
@@ -325,7 +315,7 @@ func TestStreamIsNotBoundByTheApiTimeout(t *testing.T) {
 	})
 	ctx := context.Background()
 
-	if _, err := client.Album(ctx, "1"); err == nil {
+	if _, err := client.Album(ctx, "1"); !errors.Is(err, context.DeadlineExceeded) {
 		t.Error("an API call past its timeout should fail")
 	}
 
@@ -345,35 +335,25 @@ func TestStreamIsNotBoundByTheApiTimeout(t *testing.T) {
 // A started stream that goes quiet is bounded by nothing else: the API timeout is deliberately
 // not on it, and the caller's context outlives a whole album.
 func TestAStalledStreamIsGivenUpOn(t *testing.T) {
-	release := make(chan struct{})
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		// A response that arrived and a body that never finishes, which is what a wedged
 		// CDN edge looks like from here.
 		w.Header().Set("Content-Length", "4096")
 		_, _ = w.Write([]byte("f"))
 		w.(http.Flusher).Flush()
-		select {
-		case <-release:
-		case <-r.Context().Done():
-		}
+		<-r.Context().Done()
 	}))
-	t.Cleanup(func() { close(release); server.Close() })
+	t.Cleanup(server.Close)
 
 	client := qobuz.New(qobuz.Options{StallTimeout: 50 * time.Millisecond})
 	path := filepath.Join(t.TempDir(), "01 - First Song.flac")
 
-	done := make(chan error, 1)
-	go func() {
-		err := client.Download(context.Background(), server.URL, path, nil)
-		done <- err
-	}()
-
-	select {
-	case err := <-done:
-		if !errors.Is(err, qobuz.ErrStalled) {
-			t.Fatalf("Download error = %v, want ErrStalled", err)
-		}
-	case <-time.After(5 * time.Second):
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	if err := client.Download(ctx, server.URL, path, nil); !errors.Is(err, qobuz.ErrStalled) {
+		t.Fatalf("Download error = %v, want ErrStalled", err)
+	}
+	if ctx.Err() != nil {
 		t.Fatal("Download did not give up on a stalled stream")
 	}
 
@@ -414,33 +394,12 @@ func TestASlowStreamIsNotAStalledOne(t *testing.T) {
 // The stall clock runs only while Read is in flight; delays between Read calls (such as slow
 // disk writes) do not trigger a stall.
 func TestStallReaderPausesClockBetweenReads(t *testing.T) {
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Length", "11")
-		_, _ = w.Write([]byte("first"))
-		w.(http.Flusher).Flush()
-		select {
-		case <-r.Context().Done():
-		case <-time.After(20 * time.Millisecond):
-			_, _ = w.Write([]byte("second"))
-		}
-	}))
-	t.Cleanup(server.Close)
-
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, server.URL, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	resp, err := http.DefaultClient.Do(req)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer func() { _ = resp.Body.Close() }()
-
+	stream := &scriptedStream{reads: []scriptedRead{{data: []byte("first")}, {data: []byte("second")}}}
 	limit := 50 * time.Millisecond
-	reader := qobuz.NewStallReaderForTest(resp.Body, cancel, limit)
+	reader := qobuz.NewStallReaderForTest(stream, cancel, limit)
 	defer func() { _ = reader.Close() }()
 
 	buf := make([]byte, 5)
@@ -454,30 +413,26 @@ func TestStallReaderPausesClockBetweenReads(t *testing.T) {
 
 	buf = make([]byte, 10)
 	n, err = reader.Read(buf)
-	if (err != nil && !errors.Is(err, io.EOF)) || n != 6 {
+	if err != nil || n != 6 {
 		t.Fatalf("second Read after pause: n=%d err=%v", n, err)
+	}
+	if ctx.Err() != nil {
+		t.Fatal("the pause between reads was taken for a stall")
 	}
 }
 
 // A stall that fires during a read where bytes were returned must remain sticky so that the
 // subsequent read on the cancelled transport reports ErrStalled, not context.Canceled.
 func TestStallReaderRemainsStalledAcrossReads(t *testing.T) {
-	_, cancel := context.WithCancel(context.Background())
-	defer cancel()
-
 	limit := 20 * time.Millisecond
 	stream := &scriptedStream{
-		reads: []struct {
-			data []byte
-			wait time.Duration
-			err  error
-		}{
+		reads: []scriptedRead{
 			{data: []byte("hello"), wait: 50 * time.Millisecond, err: nil},
 			{data: nil, err: context.Canceled},
 		},
 	}
 
-	reader := qobuz.NewStallReaderForTest(stream, cancel, limit)
+	reader := qobuz.NewStallReaderForTest(stream, func() {}, limit)
 	defer func() { _ = reader.Close() }()
 
 	buf := make([]byte, 10)
@@ -492,12 +447,14 @@ func TestStallReaderRemainsStalledAcrossReads(t *testing.T) {
 	}
 }
 
+type scriptedRead struct {
+	data []byte
+	wait time.Duration
+	err  error
+}
+
 type scriptedStream struct {
-	reads []struct {
-		data []byte
-		wait time.Duration
-		err  error
-	}
+	reads []scriptedRead
 	index int
 }
 

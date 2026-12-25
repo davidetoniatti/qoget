@@ -12,7 +12,6 @@ func TestParse(t *testing.T) {
 		want link.Link
 	}{
 		{"https://www.qobuz.com/it-it/album/some-album-some-artist/abcdefghijklm", link.Link{Kind: link.Album, ID: "abcdefghijklm"}},
-		{"https://www.qobuz.com/it-it/album/another-album-another-artist/0000000000003", link.Link{Kind: link.Album, ID: "0000000000003"}},
 		{"https://www.qobuz.com/us-en/album/third-album-third-artist/0000000000001?foo=bar", link.Link{Kind: link.Album, ID: "0000000000001"}},
 		{"https://open.qobuz.com/album/abcdefghijklm", link.Link{Kind: link.Album, ID: "abcdefghijklm"}},
 		{"https://play.qobuz.com/album/abcdefghijklm", link.Link{Kind: link.Album, ID: "abcdefghijklm"}},

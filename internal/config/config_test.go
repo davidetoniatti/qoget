@@ -61,7 +61,7 @@ func TestSaveLoadAndEnvironment(t *testing.T) {
 	if loaded.Directory != filepath.Join(home, "dl") {
 		t.Errorf("directory = %q, want ~ expanded", loaded.Directory)
 	}
-	if red := loaded.Redacted(); red.AuthToken == "tok" || !strings.Contains(red.AuthToken, "set") {
+	if red := loaded.Redacted(); strings.Contains(red.AuthToken, "tok") || !strings.Contains(red.AuthToken, "set") {
 		t.Errorf("Redacted still shows the token: %q", red.AuthToken)
 	}
 }

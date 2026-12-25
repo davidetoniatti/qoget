@@ -42,7 +42,7 @@ func TestSanitize(t *testing.T) {
 		}
 	}
 
-	long := naming.Sanitize(strings.Repeat("é", 300))
+	long := naming.Sanitize("a" + strings.Repeat("é", 300))
 	if len(long) > 200 || !strings.HasSuffix(long, "é") {
 		t.Errorf("a long name is cut at a rune boundary: len=%d", len(long))
 	}

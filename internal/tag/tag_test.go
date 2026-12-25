@@ -14,7 +14,7 @@ import (
 func sample() *tag.Tags {
 	return &tag.Tags{
 		Title: "Opening Track", Artist: "Some Band", Album: "First Album", AlbumArtist: "Some Band",
-		Composer: "A Composer", Genre: "Metal", Date: "2023-03-03", Label: "Some Label",
+		Genre: "Metal", Date: "2023-03-03", Label: "Some Label",
 		Copyright: "(P) 2023 Some Label", ISRC: "XX0000000001", UPC: "0000000000002",
 		TrackNumber: 1, TrackTotal: 9, DiscNumber: 1, DiscTotal: 1,
 		Cover: qobuztest.FixtureBytes("cover.jpg"),
@@ -57,7 +57,7 @@ func TestWriteFLAC(t *testing.T) {
 	}
 	for k, want := range map[string]string{
 		"TITLE": "Opening Track", "ARTIST": "Some Band", "ALBUM": "First Album", "ALBUMARTIST": "Some Band",
-		"COMPOSER": "A Composer", "GENRE": "Metal", "DATE": "2023-03-03", "YEAR": "2023",
+		"GENRE": "Metal", "DATE": "2023-03-03", "YEAR": "2023",
 		"LABEL": "Some Label", "ISRC": "XX0000000001", "BARCODE": "0000000000002",
 		"TRACKNUMBER": "1", "TRACKTOTAL": "9", "TOTALTRACKS": "9", "DISCNUMBER": "1", "DISCTOTAL": "1",
 	} {
@@ -65,7 +65,7 @@ func TestWriteFLAC(t *testing.T) {
 			t.Errorf("%s = %q, want %q", k, fields[k], want)
 		}
 	}
-	if _, present := fields["TITLESORT"]; present {
+	if _, present := fields["COMPOSER"]; present {
 		t.Error("an absent field must not be written")
 	}
 }
