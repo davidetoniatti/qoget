@@ -381,6 +381,20 @@ func (c *cancelOn) Write(p []byte) (int, error) {
 	return c.Builder.Write(p)
 }
 
+// The folder exists by the time the cover is fetched, but no track has been counted.
+func TestSummaryCountsALinkInterruptedBeforeItsFirstTrack(t *testing.T) {
+	stubQobuz(t, `{"id":"a1","title":"Some Album","streamable":true,"tracks":{"items":[{"id":1,"title":"Some Track","streamable":true}]}}`)
+	env, _ := testEnvironment(t, strings.NewReader(""))
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	out := &cancelOn{text: "→", cancel: cancel}
+	env.stdout = out
+	err := env.download(ctx, []string{"album:a1"})
+	if err == nil || !strings.Contains(out.String(), "0 downloaded, 0 skipped, 1 failed") {
+		t.Errorf("err = %v, want the link counted as failed:\n%s", err, out)
+	}
+}
+
 // An interruption may come while a link that has nothing left to fetch is ending well.
 func TestInterruptFailsOnlyWithLinksLeft(t *testing.T) {
 	requests := stubQobuz(t, `{"id":"a1","title":"Some Album","streamable":true,"tracks":{"items":[{"id":1,"title":"Some Track"}]}}`)
