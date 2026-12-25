@@ -364,6 +364,9 @@ type File struct {
 // Both the secret and the format may be refused, so the combinations are tried in turn,
 // preferred format first. The formats offered all share one container, since the file has
 // already been named by the time this runs, and the name carries the extension.
+//
+// A failure that says nothing about either, such as a timeout or a 503, is returned as it is:
+// Fetch repeats it at the quality asked for.
 func (c *Client) FileURL(ctx context.Context, trackID string, preferred Format) (*File, error) {
 	if strings.TrimSpace(trackID) == "" {
 		return nil, errors.New("qobuz: empty track id")
@@ -391,6 +394,14 @@ func (c *Client) FileURL(ctx context.Context, trackID string, preferred Format) 
 			if err == nil {
 				c.rememberSecret(index)
 				return file, nil
+			}
+			if cause := ctx.Err(); cause != nil {
+				return nil, fmt.Errorf("qobuz: no stream URL for track %s: %w", trackID, cause)
+			}
+			if worthRepeating(err) {
+				// Nothing was said about the secret or the format, so moving on to the next
+				// would lower the quality over a passing failure.
+				return nil, fmt.Errorf("qobuz: no stream URL for track %s: %w", trackID, err)
 			}
 			if errors.Is(err, ErrUnavailable) {
 				// The signature was accepted and the answer was no; another secret will

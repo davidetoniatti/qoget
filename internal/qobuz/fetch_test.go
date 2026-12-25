@@ -3,10 +3,14 @@ package qobuz_test
 import (
 	"context"
 	"errors"
+	"io"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"path/filepath"
+	"slices"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -117,3 +121,138 @@ func TestFetchStopsWithItsCaller(t *testing.T) {
 		}
 	})
 }
+
+// fileURLServer answers every getFileUrl with a stream of the format asked for, except the
+// ones answer takes over by returning true. It records the formats requested, in order.
+func fileURLServer(t *testing.T, answer func(attempt int, w http.ResponseWriter, query url.Values) bool) (*httptest.Server, func() []int) {
+	t.Helper()
+	var mu sync.Mutex
+	var formats []int
+	var server *httptest.Server
+	server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/track/getFileUrl" {
+			_, _ = w.Write([]byte("fLaC"))
+			return
+		}
+		format := qobuztest.MustAtoi(r.URL.Query().Get("format_id"))
+		mu.Lock()
+		formats = append(formats, format)
+		attempt := len(formats)
+		mu.Unlock()
+		if answer(attempt, w, r.URL.Query()) {
+			return
+		}
+		qobuztest.WriteJSON(w, http.StatusOK, map[string]any{"url": server.URL + "/stream", "format_id": format})
+	}))
+	t.Cleanup(server.Close)
+	return server, func() []int {
+		mu.Lock()
+		defer mu.Unlock()
+		return slices.Clone(formats)
+	}
+}
+
+func refuse(w http.ResponseWriter, status int) bool {
+	qobuztest.WriteJSON(w, status, map[string]any{"status": "error", "code": status, "message": "no"})
+	return true
+}
+
+// A server having a bad minute has said nothing about the quality, so the next request is for
+// the same one. Settling for less would leave a 16-bit file in a folder named for 24.
+func TestFetchKeepsTheQualityThroughAPassingFailure(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		fail func(w http.ResponseWriter, query url.Values) bool
+	}{
+		{"503", func(w http.ResponseWriter, _ url.Values) bool { return refuse(w, http.StatusServiceUnavailable) }},
+		{"429", func(w http.ResponseWriter, _ url.Values) bool { return refuse(w, http.StatusTooManyRequests) }},
+		{"408", func(w http.ResponseWriter, _ url.Values) bool { return refuse(w, http.StatusRequestTimeout) }},
+		{"connection cut", func(http.ResponseWriter, url.Values) bool { panic(http.ErrAbortHandler) }},
+		{"timeout", func(http.ResponseWriter, url.Values) bool { time.Sleep(400 * time.Millisecond); return true }},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			server, formats := fileURLServer(t, func(attempt int, w http.ResponseWriter, query url.Values) bool {
+				switch {
+				case attempt == 1:
+					return tc.fail(w, query)
+				case !qobuztest.SignedWith(query, "good"):
+					// The second secret would hide the failure behind a refused signature.
+					return refuse(w, http.StatusBadRequest)
+				}
+				return false
+			})
+			client := qobuz.New(qobuz.Options{
+				APIURL: server.URL, AuthToken: "token", AppID: "798273057", Secrets: []string{"good", "bad"},
+				Timeout: 200 * time.Millisecond, RetryWait: time.Millisecond,
+			})
+
+			path := filepath.Join(t.TempDir(), "01 - First Song.flac")
+			file, err := client.Fetch(context.Background(), "10000001", qobuz.FormatHiRes, path, nil)
+			if err != nil {
+				t.Fatalf("Fetch: %v", err)
+			}
+			if file.Format != qobuz.FormatHiRes {
+				t.Errorf("format = %s, want %s", file.Format, qobuz.FormatHiRes)
+			}
+			if got := formats(); !slices.Equal(got, []int{27, 27}) {
+				t.Errorf("formats requested = %v, want [27 27]", got)
+			}
+		})
+	}
+}
+
+// The other half of the rule: an answer about the quality does lower it.
+func TestFileURLFallsBackWhenTheQualityIsNotAvailable(t *testing.T) {
+	server, formats := fileURLServer(t, func(_ int, w http.ResponseWriter, query url.Values) bool {
+		if query.Get("format_id") != "27" {
+			return false
+		}
+		qobuztest.WriteJSON(w, http.StatusOK, map[string]any{"format_id": 27})
+		return true
+	})
+	client := qobuz.New(qobuz.Options{
+		APIURL: server.URL, AuthToken: "token", AppID: "798273057", Secrets: []string{"s"},
+	})
+
+	file, err := client.FileURL(context.Background(), "10000001", qobuz.FormatHiRes)
+	if err != nil {
+		t.Fatalf("FileURL: %v", err)
+	}
+	if file.Format != qobuz.FormatFLAC96 {
+		t.Errorf("format = %s, want %s", file.Format, qobuz.FormatFLAC96)
+	}
+	if got := formats(); !slices.Equal(got, []int{27, 7}) {
+		t.Errorf("formats requested = %v, want [27 7]", got)
+	}
+}
+
+// A caller that leaves while a secret is being refused gets its own reason back, not the
+// refusal, and no further combination is tried.
+func TestFileURLStopsWithItsCaller(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	requests := 0
+	client := qobuz.New(qobuz.Options{
+		APIURL: "http://qobuz.invalid", AuthToken: "token", AppID: "798273057", Secrets: []string{"a", "b"},
+		HTTPClient: &http.Client{Transport: roundTripper(func(r *http.Request) (*http.Response, error) {
+			requests++
+			cancel()
+			return &http.Response{
+				StatusCode: http.StatusBadRequest, Request: r, Header: http.Header{},
+				Body: io.NopCloser(strings.NewReader(`{"message":"Invalid Request Signature"}`)),
+			}, nil
+		})},
+	})
+
+	_, err := client.FileURL(ctx, "10000001", qobuz.FormatHiRes)
+	if !errors.Is(err, context.Canceled) {
+		t.Errorf("FileURL error = %v, want context.Canceled", err)
+	}
+	if requests != 1 {
+		t.Errorf("getFileUrl was requested %d times, want 1", requests)
+	}
+}
+
+type roundTripper func(*http.Request) (*http.Response, error)
+
+func (f roundTripper) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
