@@ -126,7 +126,10 @@ type Options struct {
 func New(opts Options) *Client {
 	streamTimeout := cmp.Or(opts.StreamTimeout, defaultTimeout)
 	return &Client{
-		http: &http.Client{Timeout: cmp.Or(opts.Timeout, defaultTimeout)},
+		http: &http.Client{
+			Timeout:       cmp.Or(opts.Timeout, defaultTimeout),
+			CheckRedirect: keepTokenHome,
+		},
 		stream: &http.Client{Transport: &http.Transport{
 			Proxy:                 http.ProxyFromEnvironment,
 			DialContext:           (&net.Dialer{Timeout: streamTimeout}).DialContext,
@@ -143,6 +146,18 @@ func New(opts Options) *Client {
 		attempts:     cmp.Or(opts.Attempts, defaultAttempts),
 		retryWait:    cmp.Or(opts.RetryWait, defaultRetryWait),
 	}
+}
+
+// keepTokenHome takes the account token off a redirect to another host or scheme: net/http
+// does that for the credential headers it knows, and this is not one of them.
+func keepTokenHome(req *http.Request, via []*http.Request) error {
+	if len(via) >= 10 {
+		return errors.New("stopped after 10 redirects")
+	}
+	if first := via[0].URL; req.URL.Host != first.Host || req.URL.Scheme != first.Scheme {
+		req.Header.Del("X-User-Auth-Token")
+	}
+	return nil
 }
 
 // Album is a Qobuz album. A search result carries everything but the track listing, which

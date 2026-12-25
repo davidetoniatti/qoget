@@ -9,6 +9,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -504,6 +505,44 @@ func TestUnreadablePlayerBundle(t *testing.T) {
 			_, err := client.SearchAlbums(context.Background(), "Example Artist Example Album", 5)
 			if err == nil || !strings.Contains(err.Error(), tc.message) {
 				t.Fatalf("SearchAlbums error = %v, want it to mention %q", err, tc.message)
+			}
+		})
+	}
+}
+
+// The token opens the account to whoever receives it, and net/http forwards a header of its
+// own naming to wherever a redirect points.
+func TestTheTokenDoesNotFollowARedirectElsewhere(t *testing.T) {
+	for _, tc := range []struct {
+		name, target, want string
+	}{
+		{"same host", "https://qobuz.invalid/moved", "token"},
+		{"another host", "https://elsewhere.invalid/moved", ""},
+		{"plain http", "http://qobuz.invalid/moved", ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var received []string
+			real := http.DefaultTransport
+			http.DefaultTransport = roundTripper(func(r *http.Request) (*http.Response, error) {
+				received = append(received, r.Header.Get("X-User-Auth-Token"))
+				response := &http.Response{
+					StatusCode: http.StatusOK, Request: r, Header: http.Header{},
+					Body: io.NopCloser(strings.NewReader(`{"id":"1"}`)),
+				}
+				if r.URL.Path != "/moved" {
+					response.StatusCode = http.StatusFound
+					response.Header.Set("Location", tc.target)
+				}
+				return response, nil
+			})
+			t.Cleanup(func() { http.DefaultTransport = real })
+			client := qobuz.New(qobuz.Options{APIURL: "https://qobuz.invalid", AuthToken: "token", AppID: "798273057"})
+
+			if _, err := client.User(context.Background()); err != nil {
+				t.Fatalf("User: %v", err)
+			}
+			if want := []string{"token", tc.want}; !slices.Equal(received, want) {
+				t.Errorf("tokens received = %q, want %q", received, want)
 			}
 		})
 	}
