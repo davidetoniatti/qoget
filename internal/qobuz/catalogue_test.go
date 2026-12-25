@@ -115,3 +115,65 @@ func TestFetchReadsThePlayerNoMoreOftenThanAnyCall(t *testing.T) {
 		t.Errorf("the player was requested %d times, want 3", got)
 	}
 }
+
+// listingServer pages held items, never more than limit at a time however many are asked for,
+// and claims there are total of them.
+func listingServer(t *testing.T, held, total, limit int) *qobuz.Client {
+	t.Helper()
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		query := r.URL.Query()
+		offset := qobuztest.MustAtoi(query.Get("offset"))
+		items := []any{}
+		for i := offset; i < min(held, offset+min(limit, qobuztest.MustAtoi(query.Get("limit")))); i++ {
+			items = append(items, map[string]any{"id": i + 1, "track_number": i + 1})
+		}
+		page := map[string]any{"total": total, "items": items}
+		qobuztest.WriteJSON(w, http.StatusOK, map[string]any{"id": "1", "albums": page, "tracks": page})
+	}))
+	t.Cleanup(server.Close)
+	return qobuz.New(qobuz.Options{APIURL: server.URL, AppID: "798273057"})
+}
+
+// A page may hold less than was asked for, and a listing less than it claims.
+func TestListingsAreReadToTheirEnd(t *testing.T) {
+	listings := map[string]func(*qobuz.Client) (int, error){
+		"artist": func(c *qobuz.Client) (int, error) {
+			artist, err := c.Artist(context.Background(), "1")
+			if err != nil {
+				return 0, err
+			}
+			return len(artist.Albums), nil
+		},
+		"label": func(c *qobuz.Client) (int, error) {
+			label, err := c.Label(context.Background(), "1")
+			if err != nil {
+				return 0, err
+			}
+			return len(label.Albums), nil
+		},
+		"playlist": func(c *qobuz.Client) (int, error) {
+			playlist, err := c.Playlist(context.Background(), "1")
+			if err != nil {
+				return 0, err
+			}
+			return len(playlist.Tracks), nil
+		},
+	}
+	for kind, read := range listings {
+		for _, tc := range []struct {
+			name               string
+			held, total, limit int
+		}{
+			{"full pages", 1200, 1200, 500},
+			{"short pages", 800, 800, 100},
+			{"a total that never arrives", 250, 400, 100},
+		} {
+			t.Run(kind+" "+tc.name, func(t *testing.T) {
+				got, err := read(listingServer(t, tc.held, tc.total, tc.limit))
+				if err != nil || got != tc.held {
+					t.Errorf("read %d items, %v, want %d", got, err, tc.held)
+				}
+			})
+		}
+	}
+}

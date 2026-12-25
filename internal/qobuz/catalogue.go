@@ -109,7 +109,7 @@ func (c *Client) Artist(ctx context.Context, id string) (*Artist, error) {
 
 // discography reads the name of an artist or a label and every album under it.
 func (c *Client) discography(ctx context.Context, kind, id string) (name string, albums []Album, err error) {
-	for offset := 0; ; offset += pageLimit {
+	for offset := 0; ; {
 		var response struct {
 			Name   string `json:"name"`
 			Albums struct {
@@ -131,7 +131,9 @@ func (c *Client) discography(ctx context.Context, kind, id string) (name string,
 				albums = append(albums, item.album())
 			}
 		}
-		if len(response.Albums.Items) == 0 || offset+len(response.Albums.Items) >= response.Albums.Total {
+		// By what the page held, which may be less than was asked for.
+		offset += len(response.Albums.Items)
+		if len(response.Albums.Items) == 0 || offset >= response.Albums.Total {
 			return name, albums, nil
 		}
 	}
@@ -185,7 +187,7 @@ type Playlist struct {
 // Playlist returns a playlist and all of its tracks, paging through them.
 func (c *Client) Playlist(ctx context.Context, id string) (*Playlist, error) {
 	playlist := &Playlist{ID: id}
-	for offset := 0; ; offset += pageLimit {
+	for offset := 0; ; {
 		var response struct {
 			Name   string `json:"name"`
 			Owner  named  `json:"owner"`
@@ -209,7 +211,9 @@ func (c *Client) Playlist(ctx context.Context, id string) (*Playlist, error) {
 				playlist.Tracks = append(playlist.Tracks, item.track())
 			}
 		}
-		if len(response.Tracks.Items) == 0 || offset+len(response.Tracks.Items) >= response.Tracks.Total {
+		// By what the page held, which may be less than was asked for.
+		offset += len(response.Tracks.Items)
+		if len(response.Tracks.Items) == 0 || offset >= response.Tracks.Total {
 			break
 		}
 	}
