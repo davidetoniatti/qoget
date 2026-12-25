@@ -79,9 +79,9 @@ func replaceFLAC(path string, f *flac.File) error {
 	temporary := path + ".tag"
 	err = f.Save(temporary)
 	if err == nil {
-		err = os.Chmod(temporary, info.Mode().Perm())
-	}
-	if err == nil {
+		// Some mounts (vfat, some network shares) refuse this, and the tags matter more
+		// than the mode.
+		_ = os.Chmod(temporary, info.Mode().Perm())
 		err = os.Rename(temporary, path)
 	}
 	if err != nil {
