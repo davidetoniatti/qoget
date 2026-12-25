@@ -3,6 +3,7 @@ package tag_test
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/bogem/id3v2/v2"
@@ -67,6 +68,37 @@ func TestWriteFLAC(t *testing.T) {
 	}
 	if _, present := fields["COMPOSER"]; present {
 		t.Error("an absent field must not be written")
+	}
+}
+
+// Whatever the service sent, one bad file must not take the whole run down.
+func TestWriteFLACRefusesMalformedFiles(t *testing.T) {
+	metadata := "fLaC\x80\x00\x00\x22" + strings.Repeat("\x00", 34)
+	for name, content := range map[string]string{
+		"empty":                 "",
+		"another format":        "junk, not a FLAC",
+		"marker alone":          "fLaC",
+		"cut in a block header": "fLaC\x80\x00",
+		"cut in a block":        metadata[:20],
+		"no last block":         "fLaC\x00" + metadata[5:],
+		"no frames":             metadata,
+		"one byte of a frame":   metadata + "\xff",
+		"no sync code":          metadata + "\x00\x00\x00",
+	} {
+		t.Run(name, func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "a.flac")
+			if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			defer func() {
+				if r := recover(); r != nil {
+					t.Errorf("Write panicked: %v", r)
+				}
+			}()
+			if err := tag.Write(path, sample()); err == nil {
+				t.Error("Write should have failed")
+			}
+		})
 	}
 }
 

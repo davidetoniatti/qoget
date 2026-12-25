@@ -1,6 +1,7 @@
 package tag
 
 import (
+	"io"
 	"os"
 	"slices"
 
@@ -17,7 +18,7 @@ const maxBlockLength = 1<<24 - 1
 // truncates its target before writing, so it never gets the track itself: a partial file under
 // the final name would pass for a finished download on the next run.
 func writeFLAC(path string, t *Tags) error {
-	f, err := flac.ParseFile(path)
+	f, err := parseFLAC(path)
 	if err != nil {
 		return err
 	}
@@ -67,6 +68,28 @@ func writeFLAC(path string, t *Tags) error {
 		}
 	}
 	return replaceFLAC(path, f)
+}
+
+// parseFLAC is flac.ParseFile, which panics on a file that ends before the first frame's sync
+// code.
+func parseFLAC(path string) (*flac.File, error) {
+	file, err := os.Open(path)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = file.Close() }()
+	f, err := flac.ParseMetadata(file)
+	if err != nil {
+		return nil, err
+	}
+	f.Frames, err = io.ReadAll(file)
+	if err != nil {
+		return nil, err
+	}
+	if len(f.Frames) < 2 || f.Frames[0] != 0xFF || f.Frames[1]>>2 != 0x3E {
+		return nil, flac.ErrorNoSyncCode
+	}
+	return f, nil
 }
 
 // replaceFLAC saves f beside path and renames it into place, so path holds either the old
