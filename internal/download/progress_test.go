@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"strconv"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -26,7 +27,10 @@ func downloadSlowly(t *testing.T, title string, out io.Writer, interactive bool)
 	stream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		time.Sleep(redraw)
 		if attempts.Add(1) > 1 {
-			_, _ = w.Write(qobuztest.FixtureBytes("blank.flac"))
+			// With its length the last state shows a percentage, and is longer than the final line.
+			file := qobuztest.FixtureBytes("blank.flac")
+			w.Header().Set("Content-Length", strconv.Itoa(len(file)))
+			_, _ = w.Write(file)
 			return
 		}
 		w.Header().Set("Content-Length", "2097152")
