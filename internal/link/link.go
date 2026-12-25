@@ -89,12 +89,7 @@ func Parse(raw string) (Link, error) {
 	}
 
 	// The id is the last segment; the store puts a slug before it, the player does not.
-	id := parts[len(parts)-1]
-	// The store's playlist pages without an id are listings (/playlists/rock).
-	if kind == Playlist && strings.Trim(id, "0123456789") != "" {
-		return Link{}, fmt.Errorf("link: %q is not an id", id)
-	}
-	return withID(raw, kind, id)
+	return withID(raw, kind, parts[len(parts)-1])
 }
 
 func withID(raw string, kind Kind, id string) (Link, error) {
@@ -106,6 +101,11 @@ func withID(raw string, kind Kind, id string) (Link, error) {
 	id = strings.TrimSpace(id)
 	if id == "" || strings.ContainsAny(id, "/?&# ") {
 		return Link{}, fmt.Errorf("link: %q is not an id", id)
+	}
+	// Only album ids have letters. Elsewhere what stands in the id's place is a slug: the store
+	// has artist pages and playlist listings without an id (/playlists/rock).
+	if kind != Album && strings.Trim(id, "0123456789") != "" {
+		return Link{}, fmt.Errorf("link: %s holds no id: %q is not a number", raw, id)
 	}
 	return Link{Kind: kind, ID: id}, nil
 }

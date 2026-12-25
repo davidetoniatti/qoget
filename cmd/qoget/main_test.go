@@ -56,14 +56,14 @@ func TestSelection(t *testing.T) {
 
 func TestResolveTargetsReadsFilesAndURLs(t *testing.T) {
 	list := filepath.Join(t.TempDir(), "urls.txt")
-	if err := os.WriteFile(list, []byte("# comment\nhttps://open.qobuz.com/album/a1\n\ntrack:t1\n"), 0o644); err != nil {
+	if err := os.WriteFile(list, []byte("# comment\nhttps://open.qobuz.com/album/a1\n\ntrack:200000001\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	links, err := resolveTargets([]string{"https://www.qobuz.com/it-it/interpreter/some-artist/123456", list})
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := []link.Link{{Kind: link.Artist, ID: "123456"}, {Kind: link.Album, ID: "a1"}, {Kind: link.Track, ID: "t1"}}
+	want := []link.Link{{Kind: link.Artist, ID: "123456"}, {Kind: link.Album, ID: "a1"}, {Kind: link.Track, ID: "200000001"}}
 	if !slices.Equal(links, want) {
 		t.Errorf("links = %+v, want %+v", links, want)
 	}
