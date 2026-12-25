@@ -127,6 +127,21 @@ func TestConfigRepairsABrokenFile(t *testing.T) {
 	}
 }
 
+// A token copied out of the JSON response may bring its quotes and some space along.
+func TestLoginStripsQuotesAndSpace(t *testing.T) {
+	requests := stubQobuz(t, `{"id":1}`)
+	for _, token := range []string{`"tok"`, `"tok" `, ` "tok"`, "\" tok \"\r\n"} {
+		env, _ := testEnvironment(t, strings.NewReader(""))
+		*requests = nil
+		if err := env.login(context.Background(), []string{"-token", token}); err != nil {
+			t.Fatal(err)
+		}
+		if sent := (*requests)[0].Header.Get("X-User-Auth-Token"); sent != "tok" {
+			t.Errorf("-token %q sent %q, want tok", token, sent)
+		}
+	}
+}
+
 // Only Qobuz can refuse a token; not reaching it says nothing about the one given.
 func TestLoginFailsWithoutBlamingTheToken(t *testing.T) {
 	env, _ := testEnvironment(t, strings.NewReader(""))

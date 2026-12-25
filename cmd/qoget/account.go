@@ -58,7 +58,7 @@ func (env *environment) login(ctx context.Context, args []string) error {
 		}
 		fmt.Fprintln(env.stdout)
 	}
-	token = strings.TrimSpace(strings.Trim(token, `"`))
+	token = strings.Trim(token, "\" \t\r\n")
 	if token == "" {
 		return errors.New("no token given")
 	}
