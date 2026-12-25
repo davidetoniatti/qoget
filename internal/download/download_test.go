@@ -440,21 +440,52 @@ func TestNoCoverLeavesAnExistingCoverAlone(t *testing.T) {
 
 func TestAPlaylistSaysWhenACoverIsMissing(t *testing.T) {
 	stub := qobuztest.New(firstAlbum())
-	stub.Playlists["77"] = qobuztest.Playlist{ID: "77", Name: "Mix", Tracks: [][2]string{{"abc123def456g", "900000001"}}}
+	stub.Playlists["77"] = qobuztest.Playlist{ID: "77", Name: "Mix",
+		Tracks: [][2]string{{"abc123def456g", "900000001"}, {"abc123def456g", "900000002"}}}
 	h := start(t, stub, qobuz.Options{})
 	playlist, err := h.client.Playlist(context.Background(), "77")
 	if err != nil {
 		t.Fatal(err)
 	}
-	playlist.Tracks[0].Album.Image = stub.BaseURL + "/no-such-image.jpg"
+	for i := range playlist.Tracks {
+		playlist.Tracks[i].Album.Image = stub.BaseURL + "/no-such-image.jpg"
+	}
 	d := h.downloader(t, func(o *download.Options) { o.EmbedArt = true })
 
 	result, err := d.Playlist(context.Background(), playlist)
-	if err != nil || result.Downloaded != 1 {
+	if err != nil || result.Downloaded != 2 {
 		t.Fatalf("Playlist = %+v, %v; artwork is not worth failing for", result, err)
 	}
-	if !strings.Contains(h.out.String(), "cover: ") {
-		t.Errorf("output should say the cover is missing:\n%s", h.out.String())
+	if strings.Count(h.out.String(), "cover: ") != 1 || stub.Count("/no-such-image.jpg") != 1 {
+		t.Errorf("one album's missing cover should be asked for and reported once:\n%s", h.out.String())
+	}
+}
+
+func TestAPlaylistFetchesEachCoverOnceAndOnlyWhenNeeded(t *testing.T) {
+	stub := qobuztest.New(firstAlbum(), boxSet())
+	stub.Playlists["77"] = qobuztest.Playlist{ID: "77", Name: "Mix",
+		Tracks: [][2]string{{"abc123def456g", "900000001"}, {"box", "1"}, {"abc123def456g", "900000002"}}}
+	h := start(t, stub, qobuz.Options{})
+	dir := filepath.Join(h.dir, "Mix")
+
+	for _, want := range []download.Result{{Dir: dir, Downloaded: 3}, {Dir: dir, Skipped: 3}} {
+		d := h.downloader(t, func(o *download.Options) { o.EmbedArt = true })
+		if result, err := d.PlaylistByID(context.Background(), "77"); err != nil || result != want {
+			t.Errorf("result = %+v, %v; want %+v", result, err, want)
+		}
+		for _, id := range []string{"abc123def456g", "box"} {
+			if got := stub.Count("/image/" + id + "_max.jpg"); got != 1 {
+				t.Errorf("the cover of %s was fetched %d times, want 1 for both runs", id, got)
+			}
+		}
+		if left, _ := filepath.Glob(filepath.Join(dir, "*cover*")); len(left) != 0 {
+			t.Errorf("covers left in the playlist's folder: %v", left)
+		}
+	}
+	for _, name := range []string{"01. Opening Track.flac", "02. Track One.flac", "03. Second Track.flac"} {
+		if !hasPicture(t, filepath.Join(dir, name)) {
+			t.Errorf("%s carries no cover", name)
+		}
 	}
 }
 

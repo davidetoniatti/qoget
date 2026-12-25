@@ -147,7 +147,9 @@ func (d *Downloader) Album(ctx context.Context, album *qobuz.Album) (Result, err
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return Result{Failed: len(album.Tracks)}, fmt.Errorf("download: %w", err)
 	}
-	cover := d.cover(ctx, album, dir, !d.opts.NoCover)
+	art := d.artwork(dir)
+	defer art.remove()
+	art.save(ctx, album)
 
 	result := Result{Dir: dir}
 	var failures []error
@@ -166,7 +168,7 @@ func (d *Downloader) Album(ctx context.Context, album *qobuz.Album) (Result, err
 			continue
 		}
 		rel := d.trackPath(album, track, format, perMedium[track.Medium], naming.Variables{})
-		outcome, err := d.fetchTrack(ctx, track, format, filepath.Join(dir, rel), cover,
+		outcome, err := d.fetchTrack(ctx, track, format, filepath.Join(dir, rel), art.of(album),
 			fmt.Sprintf("[%d/%d]", i+1, len(album.Tracks)), tagsFor(album, track, perMedium[track.Medium]))
 		result.Add(outcome)
 		if outcome.Failed == 0 && !slices.Contains(names, rel) {
@@ -210,11 +212,13 @@ func (d *Downloader) TrackByID(ctx context.Context, id string) (Result, error) {
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return Result{}, fmt.Errorf("download: %w", err)
 	}
-	cover := d.cover(ctx, album, dir, !d.opts.NoCover)
+	art := d.artwork(dir)
+	defer art.remove()
+	art.save(ctx, album)
 
 	total := d.trackTotal(ctx, album, track)
 	rel := d.trackPath(album, track, format, total, naming.Variables{})
-	result, err := d.fetchTrack(ctx, track, format, filepath.Join(dir, rel), cover, "", tagsFor(album, track, total))
+	result, err := d.fetchTrack(ctx, track, format, filepath.Join(dir, rel), art.of(album), "", tagsFor(album, track, total))
 	result.Dir = dir
 	if err != nil {
 		return result, fmt.Errorf("%s: %s: %w", album.FullTitle(), rel, err)
@@ -241,6 +245,10 @@ func (d *Downloader) Playlist(ctx context.Context, playlist *qobuz.Playlist) (Re
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return Result{}, fmt.Errorf("download: %w", err)
 	}
+
+	// Only to embed: the folder holds tracks from many albums and has no cover of its own.
+	art := d.artwork(dir)
+	defer art.remove()
 
 	result := Result{Dir: dir}
 	var failures []error
@@ -276,10 +284,7 @@ func (d *Downloader) Playlist(ctx context.Context, playlist *qobuz.Playlist) (Re
 		}
 		total := d.trackTotal(ctx, album, track)
 		rel := d.trackPath(album, track, format, total, extra)
-
-		// Never kept: the folder holds tracks from many albums and has no cover of its own.
-		cover := d.cover(ctx, album, dir, false)
-		outcome, err := d.fetchTrack(ctx, track, format, filepath.Join(dir, rel), cover,
+		outcome, err := d.fetchTrack(ctx, track, format, filepath.Join(dir, rel), art.of(album),
 			fmt.Sprintf("[%d/%d]", i+1, len(playlist.Tracks)), tagsFor(album, track, total))
 		result.Add(outcome)
 		if outcome.Failed == 0 && !slices.Contains(names, rel) {
@@ -385,9 +390,9 @@ func IsAlbum(album *qobuz.Album, artist string) bool {
 // fetchTrack writes one track, tags it, and reports what happened on Out. A file already
 // there is left alone: it was either downloaded before or put there on purpose. Unless it is
 // another track's, given the name by this run or tagged as one by an earlier run, in which
-// case this one has nowhere to go.
+// case this one has nowhere to go. cover is only called for a track that is to be written.
 func (d *Downloader) fetchTrack(ctx context.Context, track *qobuz.Track, format qobuz.Format,
-	path string, cover []byte, label string, tags *tag.Tags) (Result, error) {
+	path string, cover func(context.Context) []byte, label string, tags *tag.Tags) (Result, error) {
 	name := filepath.Base(path)
 	info, err := os.Stat(path)
 	exists := err == nil && info.Size() > 0
@@ -402,6 +407,7 @@ func (d *Downloader) fetchTrack(ctx context.Context, track *qobuz.Track, format 
 		return Result{Skipped: 1}, nil
 	}
 
+	tags.Cover = cover(ctx)
 	progress := d.progress(label, name)
 	file, err := d.opts.Client.Fetch(ctx, track.ID, format, path, progress.report)
 	if err != nil {
@@ -409,7 +415,6 @@ func (d *Downloader) fetchTrack(ctx context.Context, track *qobuz.Track, format 
 		return Result{Failed: 1}, err
 	}
 
-	tags.Cover = cover
 	if err := tag.Write(path, tags); err != nil {
 		progress.done("failed: not tagged: " + err.Error())
 		// Left in place, it would pass for a finished track on the next run.
@@ -435,35 +440,69 @@ func describe(file *qobuz.File) string {
 	return file.Format.String()
 }
 
-// cover fetches the album's artwork and returns its bytes when they are wanted for
-// embedding. Artwork is not worth failing a download for.
-//
-// keep stores it in dir as cover.jpg, or uses the one already there. Otherwise it passes
-// through a temporary file, and a cover.jpg in dir is neither read nor touched: it is not
-// this run's.
-func (d *Downloader) cover(ctx context.Context, album *qobuz.Album, dir string, keep bool) []byte {
-	if album.Image == "" || (!keep && !d.opts.EmbedArt) {
-		return nil
+// artwork is the covers that the tracks going into one folder embed. Each is fetched once, when
+// the first track needs it, and then waits on disk rather than in memory: a long playlist has
+// hundreds of them. Artwork is not worth failing a download for.
+type artwork struct {
+	d   *Downloader
+	dir string
+
+	// paths is where each album's cover is, by album id: "" for one that could not be fetched.
+	paths map[string]string
+}
+
+func (d *Downloader) artwork(dir string) *artwork {
+	return &artwork{d: d, dir: dir, paths: map[string]string{}}
+}
+
+// save stores the album's cover beside the tracks, unless told not to or one is there already.
+func (a *artwork) save(ctx context.Context, album *qobuz.Album) {
+	if a.d.opts.NoCover || album.Image == "" {
+		return
 	}
-	path := filepath.Join(dir, CoverName)
-	if !keep {
-		path = filepath.Join(dir, ".cover-"+naming.Sanitize(album.ID)+".jpg")
-		defer func() { _ = os.Remove(path) }()
+	path := filepath.Join(a.dir, CoverName)
+	if _, err := os.Stat(path); err == nil {
+		a.paths[album.ID] = path
+		return
 	}
-	if _, err := os.Stat(path); !keep || err != nil {
-		if err := d.opts.Client.SaveImage(ctx, album.Image, d.opts.CoverSize, path); err != nil {
-			d.printf("  cover: %v\n", err)
+	a.fetch(ctx, album, path)
+}
+
+func (a *artwork) fetch(ctx context.Context, album *qobuz.Album, path string) {
+	if err := a.d.opts.Client.SaveImage(ctx, album.Image, a.d.opts.CoverSize, path); err != nil {
+		a.d.printf("  cover: %v\n", err)
+		path = ""
+	}
+	a.paths[album.ID] = path
+}
+
+// of returns what reads the album's cover to embed, nil when there is none or none is wanted.
+func (a *artwork) of(album *qobuz.Album) func(context.Context) []byte {
+	return func(ctx context.Context) []byte {
+		if !a.d.opts.EmbedArt || album.Image == "" {
 			return nil
 		}
+		if _, fetched := a.paths[album.ID]; !fetched {
+			a.fetch(ctx, album, a.temporary(album.ID))
+		}
+		data, err := os.ReadFile(a.paths[album.ID])
+		if err != nil {
+			return nil
+		}
+		return data
 	}
-	if !d.opts.EmbedArt {
-		return nil
+}
+
+// temporary is where a cover that is not to stay in the folder waits until remove. A cover.jpg
+// there is neither read nor touched for it: it is not this run's.
+func (a *artwork) temporary(albumID string) string {
+	return filepath.Join(a.dir, ".cover-"+naming.Sanitize(albumID)+".jpg")
+}
+
+func (a *artwork) remove() {
+	for id := range a.paths {
+		_ = os.Remove(a.temporary(id))
 	}
-	data, err := os.ReadFile(path)
-	if err != nil {
-		return nil
-	}
-	return data
 }
 
 // format is what an album's tracks are asked for in: the quality wanted, lowered to what the
