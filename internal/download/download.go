@@ -70,8 +70,9 @@ type Options struct {
 type Downloader struct {
 	opts Options
 
-	// given is the id of the track each path belongs to in this run, which is what tells a
-	// track met again from another one that the templates give the same name.
+	// given is the id of the track each file on disk was taken for or written as in this run,
+	// which is what tells a track met again from another one that the templates give the same
+	// name. A track that failed holds no name.
 	given map[string]string
 }
 
@@ -386,8 +387,8 @@ func (d *Downloader) fetchTrack(ctx context.Context, track *qobuz.Track, format 
 		d.printf("  %s %s: failed: %v\n", label, name, errNameTaken)
 		return Result{Failed: 1}, errNameTaken
 	}
-	d.given[path] = track.ID
 	if exists {
+		d.given[path] = track.ID
 		d.printf("  %s %s: already on disk\n", label, name)
 		return Result{Skipped: 1}, nil
 	}
@@ -405,6 +406,7 @@ func (d *Downloader) fetchTrack(ctx context.Context, track *qobuz.Track, format 
 		// Left in place, it would pass for a finished track on the next run.
 		return Result{Failed: 1}, errors.Join(err, os.Remove(path))
 	}
+	d.given[path] = track.ID
 	progress.done(describe(file))
 	return Result{Downloaded: 1}, nil
 }

@@ -571,6 +571,42 @@ func TestAnotherEditionsFileIsNotTakenForThisOne(t *testing.T) {
 	}
 }
 
+// A track that never reached the disk has no use for its name.
+func TestAFailedTrackLeavesItsNameToAnother(t *testing.T) {
+	reissue := firstAlbum()
+	reissue.ID, reissue.UPC = "reissue", "0000000000003"
+	reissue.Tracks = []qobuztest.Track{{ID: 900000011, Title: "Opening Track", Seconds: 300, Position: 1, Medium: 1}}
+
+	for name, broken := range map[string]string{
+		"not fetched": "/no-such-stream",
+		"not tagged":  "/image/not-a-flac_600.jpg",
+	} {
+		t.Run(name, func(t *testing.T) {
+			stub := qobuztest.New(firstAlbum(), reissue)
+			stub.File = func(query url.Values) (int, map[string]any) {
+				path := broken
+				if query.Get("track_id") == "900000011" {
+					path = "/stream/900000011.flac"
+				}
+				return 200, map[string]any{"url": stub.BaseURL + path, "format_id": 7}
+			}
+			h := start(t, stub, qobuz.Options{})
+			d := h.downloader(t, nil)
+
+			if result, err := d.AlbumByID(context.Background(), "abc123def456g"); err == nil || result.Failed != 2 {
+				t.Fatalf("first album = %+v, %v; want both tracks failed", result, err)
+			}
+			result, err := d.AlbumByID(context.Background(), "reissue")
+			if err != nil || result.Downloaded != 1 {
+				t.Fatalf("reissue = %+v, %v; want its track downloaded", result, err)
+			}
+			if upc := comments(t, filepath.Join(result.Dir, "01. Opening Track.flac"))["BARCODE"]; upc != reissue.UPC {
+				t.Errorf("BARCODE = %q, want the reissue's", upc)
+			}
+		})
+	}
+}
+
 // A file that does not say what it is may have been put there on purpose.
 func TestAFileWithoutIdentifiersIsLeftAlone(t *testing.T) {
 	for name, content := range map[string][]byte{
