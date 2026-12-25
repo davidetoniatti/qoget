@@ -1,6 +1,9 @@
 package qobuz
 
-import "testing"
+import (
+	"slices"
+	"testing"
+)
 
 func TestParseFormat(t *testing.T) {
 	for _, tc := range []struct {
@@ -54,15 +57,10 @@ func TestFormatFallbacksStayInOneContainer(t *testing.T) {
 		{FormatMP3, []Format{FormatMP3}},
 	} {
 		got := tc.format.fallbacks()
-		if len(got) != len(tc.want) {
+		if !slices.Equal(got, tc.want) {
 			t.Errorf("%s fallbacks = %v, want %v", tc.format, got, tc.want)
-			continue
 		}
 		for i := range got {
-			if got[i] != tc.want[i] {
-				t.Errorf("%s fallbacks = %v, want %v", tc.format, got, tc.want)
-				break
-			}
 			if got[i].Extension() != tc.format.Extension() {
 				t.Errorf("%s fell back to %s, another container", tc.format, got[i])
 			}

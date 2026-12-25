@@ -1,6 +1,7 @@
 package qobuz
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"net/url"
@@ -53,7 +54,7 @@ func (c *Client) User(ctx context.Context) (*User, error) {
 		user.Canceled = response.Subscription.Canceled
 	}
 	if response.Credential != nil {
-		user.Credential = orDefault(response.Credential.Description, response.Credential.Label)
+		user.Credential = cmp.Or(response.Credential.Description, response.Credential.Label)
 	}
 	return user, nil
 }
@@ -128,7 +129,7 @@ func (c *Client) Artist(ctx context.Context, id string) (*Artist, error) {
 		}, &response); err != nil {
 			return nil, err
 		}
-		artist.Name = orDefault(artist.Name, response.Name)
+		artist.Name = cmp.Or(artist.Name, response.Name)
 		if response.Albums == nil {
 			break
 		}
@@ -198,7 +199,7 @@ func (c *Client) Label(ctx context.Context, id string) (*Label, error) {
 		}, &response); err != nil {
 			return nil, err
 		}
-		label.Name = orDefault(label.Name, response.Name)
+		label.Name = cmp.Or(label.Name, response.Name)
 		if response.Albums == nil {
 			break
 		}
@@ -242,8 +243,8 @@ func (c *Client) Playlist(ctx context.Context, id string) (*Playlist, error) {
 		}, &response); err != nil {
 			return nil, err
 		}
-		playlist.Name = orDefault(playlist.Name, response.Name)
-		playlist.Owner = orDefault(playlist.Owner, response.Owner.name())
+		playlist.Name = cmp.Or(playlist.Name, response.Name)
+		playlist.Owner = cmp.Or(playlist.Owner, response.Owner.name())
 		if response.Tracks == nil {
 			break
 		}

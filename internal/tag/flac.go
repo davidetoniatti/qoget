@@ -2,6 +2,7 @@ package tag
 
 import (
 	"os"
+	"slices"
 
 	"github.com/go-flac/flacpicture"
 	"github.com/go-flac/flacvorbis"
@@ -48,7 +49,10 @@ func writeFLAC(path string, t *Tags) error {
 	set("DISCTOTAL", itoa(t.DiscTotal))
 	set("TOTALDISCS", itoa(t.DiscTotal))
 
-	f.Meta = withoutBlocks(f.Meta, flac.VorbisComment, flac.Picture)
+	// Old blocks go first, so a rewrite replaces them instead of accumulating duplicates.
+	f.Meta = slices.DeleteFunc(f.Meta, func(b *flac.MetaDataBlock) bool {
+		return b.Type == flac.VorbisComment || b.Type == flac.Picture
+	})
 	commentBlock := comment.Marshal()
 	f.Meta = append(f.Meta, &commentBlock)
 
@@ -84,20 +88,4 @@ func replaceFLAC(path string, f *flac.File) error {
 		_ = os.Remove(temporary)
 	}
 	return err
-}
-
-// withoutBlocks drops every block of the given types, so a rewrite replaces them instead of
-// accumulating duplicates.
-func withoutBlocks(meta []*flac.MetaDataBlock, types ...flac.BlockType) []*flac.MetaDataBlock {
-	drop := make(map[flac.BlockType]struct{}, len(types))
-	for _, t := range types {
-		drop[t] = struct{}{}
-	}
-	kept := meta[:0]
-	for _, block := range meta {
-		if _, skip := drop[block.Type]; !skip {
-			kept = append(kept, block)
-		}
-	}
-	return kept
 }

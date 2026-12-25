@@ -2,6 +2,7 @@ package main
 
 import (
 	"bufio"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -70,7 +71,7 @@ func (env *environment) login(ctx context.Context, args []string) error {
 	if err := config.Save(env.configPath, cfg); err != nil {
 		return err
 	}
-	fmt.Fprintf(env.stdout, "logged in as %s (%s, user id %s)\n", orText(user.DisplayName, user.Email), user.Email, user.ID)
+	fmt.Fprintf(env.stdout, "logged in as %s (%s, user id %s)\n", cmp.Or(user.DisplayName, user.Email), user.Email, user.ID)
 	if user.Offer != "" {
 		state := "active"
 		if user.Canceled {

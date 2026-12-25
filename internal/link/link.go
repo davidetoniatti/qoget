@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"net/url"
+	"path"
 	"strings"
 )
 
@@ -111,16 +112,6 @@ func withID(kind Kind, id string) (Link, error) {
 
 // isLocale recognises the store's language-country prefix ("it-it", "us-en", "fr-fr").
 func isLocale(s string) bool {
-	if len(s) != 5 || s[2] != '-' {
-		return false
-	}
-	for i, r := range s {
-		if i == 2 {
-			continue
-		}
-		if r < 'a' || r > 'z' {
-			return false
-		}
-	}
-	return true
+	ok, _ := path.Match("[a-z][a-z]-[a-z][a-z]", s)
+	return ok
 }

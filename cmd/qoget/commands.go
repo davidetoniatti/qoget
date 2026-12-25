@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -148,7 +149,7 @@ func (env *environment) info(ctx context.Context, args []string) error {
 			return err
 		}
 		fmt.Fprintf(w, "track    %s\n", track.FullTitle())
-		fmt.Fprintf(w, "by       %s\n", orText(track.Performer, track.Album.Artist))
+		fmt.Fprintf(w, "by       %s\n", cmp.Or(track.Performer, track.Album.Artist))
 		fmt.Fprintf(w, "album    %s - %s (%s)\n", track.Album.Artist, track.Album.FullTitle(), track.Album.Year())
 		fmt.Fprintf(w, "length   %s   isrc %s   %s\n", clock(track.Duration), track.ISRC, streamable(track.Streamable))
 	case link.Artist:
@@ -186,7 +187,7 @@ func printAlbum(w io.Writer, album *qobuz.Album) {
 	fmt.Fprintf(w, "album    %s\n", album.FullTitle())
 	fmt.Fprintf(w, "artist   %s\n", album.Artist)
 	fmt.Fprintf(w, "released %s   label %s   genre %s\n", album.Date, album.Label, album.Genre)
-	fmt.Fprintf(w, "quality  %d-bit/%skHz   hi-res %s   %s\n", album.MaxBitDepth, strconv.FormatFloat(album.MaxSampleRate, 'f', -1, 64), yesNo(album.HiResStreamable), streamable(album.Streamable))
+	fmt.Fprintf(w, "quality  %d-bit/%vkHz   hi-res %s   %s\n", album.MaxBitDepth, album.MaxSampleRate, yesNo(album.HiResStreamable), streamable(album.Streamable))
 	fmt.Fprintf(w, "id       %s   upc %s   %d tracks on %d disc(s)\n\n", album.ID, album.UPC, album.TrackCount, max(album.MediaCount, 1))
 	for _, track := range album.Tracks {
 		flag := ""
@@ -199,8 +200,8 @@ func printAlbum(w io.Writer, album *qobuz.Album) {
 
 func printAlbumList(w io.Writer, albums []qobuz.Album) {
 	for i, album := range albums {
-		fmt.Fprintf(w, "%3d. %s - %s (%s)  %d tracks  %d-bit/%skHz  %s  id=%s\n", i+1, album.Artist, album.FullTitle(), album.Year(),
-			album.TrackCount, album.MaxBitDepth, strconv.FormatFloat(album.MaxSampleRate, 'f', -1, 64), streamable(album.Streamable), album.ID)
+		fmt.Fprintf(w, "%3d. %s - %s (%s)  %d tracks  %d-bit/%vkHz  %s  id=%s\n", i+1, album.Artist, album.FullTitle(), album.Year(),
+			album.TrackCount, album.MaxBitDepth, album.MaxSampleRate, streamable(album.Streamable), album.ID)
 	}
 }
 
@@ -304,8 +305,8 @@ func (s *session) find(ctx context.Context, w io.Writer, kind, query string, lim
 			return nil, err
 		}
 		for i, album := range albums {
-			fmt.Fprintf(w, "%3d. %s - %s (%s)  %d tracks  %d-bit/%skHz  %s\n", i+1, album.Artist, album.FullTitle(), album.Year(),
-				album.TrackCount, album.MaxBitDepth, strconv.FormatFloat(album.MaxSampleRate, 'f', -1, 64), streamable(album.Streamable))
+			fmt.Fprintf(w, "%3d. %s - %s (%s)  %d tracks  %d-bit/%vkHz  %s\n", i+1, album.Artist, album.FullTitle(), album.Year(),
+				album.TrackCount, album.MaxBitDepth, album.MaxSampleRate, streamable(album.Streamable))
 			links = append(links, link.Link{Kind: link.Album, ID: album.ID})
 		}
 	case "track", "tracks":
@@ -318,7 +319,7 @@ func (s *session) find(ctx context.Context, w io.Writer, kind, query string, lim
 			if track.Album != nil {
 				album = fmt.Sprintf("  [%s - %s (%s)]", track.Album.Artist, track.Album.FullTitle(), track.Album.Year())
 			}
-			fmt.Fprintf(w, "%3d. %s - %s  %s%s\n", i+1, orText(track.Performer, ""), track.FullTitle(), clock(track.Duration), album)
+			fmt.Fprintf(w, "%3d. %s - %s  %s%s\n", i+1, track.Performer, track.FullTitle(), clock(track.Duration), album)
 			links = append(links, link.Link{Kind: link.Track, ID: track.ID})
 		}
 	case "artist", "artists":
@@ -426,11 +427,4 @@ func cut(s string, n int) string {
 		return s
 	}
 	return string(runes[:n-1]) + "…"
-}
-
-func orText(value, fallback string) string {
-	if value == "" {
-		return fallback
-	}
-	return value
 }

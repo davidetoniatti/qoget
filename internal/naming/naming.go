@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"strings"
 	"unicode"
+	"unicode/utf8"
 )
 
 // Defaults are the templates used when the configuration names none.
@@ -93,13 +94,11 @@ func Sanitize(s string) string {
 
 // truncate cuts at a rune boundary so a multi-byte character is never split.
 func truncate(s string, n int) string {
-	for n > 0 && n < len(s) && !isRuneStart(s[n]) {
+	for !utf8.RuneStart(s[n]) {
 		n--
 	}
 	return strings.TrimRight(s[:n], ". ")
 }
-
-func isRuneStart(b byte) bool { return b&0xC0 != 0x80 }
 
 // Number renders a track number padded to the width the album needs: two digits for anything
 // under a hundred tracks, more for the rare box set that runs longer.

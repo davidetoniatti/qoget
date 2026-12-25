@@ -61,13 +61,8 @@ func TestResolveTargetsReadsFilesAndURLs(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := []link.Link{{Kind: link.Artist, ID: "123456"}, {Kind: link.Album, ID: "a1"}, {Kind: link.Track, ID: "t1"}}
-	if len(links) != len(want) {
-		t.Fatalf("links = %+v", links)
-	}
-	for i := range want {
-		if links[i] != want[i] {
-			t.Errorf("links[%d] = %+v, want %+v", i, links[i], want[i])
-		}
+	if !slices.Equal(links, want) {
+		t.Errorf("links = %+v, want %+v", links, want)
 	}
 
 	if _, err := resolveTargets([]string{"https://example.com/x"}); err == nil {

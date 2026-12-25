@@ -6,9 +6,10 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
-	"sort"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -137,12 +138,7 @@ func Save(path string, cfg *Config) error {
 
 // Keys lists what Set accepts, sorted.
 func Keys() []string {
-	keys := make([]string, 0, len(setters))
-	for k := range setters {
-		keys = append(keys, k)
-	}
-	sort.Strings(keys)
-	return keys
+	return slices.Sorted(maps.Keys(setters))
 }
 
 var setters = map[string]func(*Config, string) error{

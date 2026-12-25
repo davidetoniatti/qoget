@@ -8,6 +8,7 @@
 package qobuz
 
 import (
+	"cmp"
 	"context"
 	"crypto/md5"
 	"encoding/hex"
@@ -124,46 +125,25 @@ type Options struct {
 }
 
 func New(opts Options) *Client {
-	streamTimeout := orDuration(opts.StreamTimeout, defaultTimeout)
+	streamTimeout := cmp.Or(opts.StreamTimeout, defaultTimeout)
 	return &Client{
-		http: &http.Client{Timeout: orDuration(opts.Timeout, defaultTimeout)},
+		http: &http.Client{Timeout: cmp.Or(opts.Timeout, defaultTimeout)},
 		stream: &http.Client{Transport: &http.Transport{
 			Proxy:                 http.ProxyFromEnvironment,
 			DialContext:           (&net.Dialer{Timeout: streamTimeout}).DialContext,
 			TLSHandshakeTimeout:   streamTimeout,
 			ResponseHeaderTimeout: streamTimeout,
 		}},
-		apiURL:       orDefault(opts.APIURL, defaultAPIURL),
-		playURL:      orDefault(opts.PlayURL, defaultPlayURL),
+		apiURL:       cmp.Or(opts.APIURL, defaultAPIURL),
+		playURL:      cmp.Or(opts.PlayURL, defaultPlayURL),
 		authToken:    opts.AuthToken,
 		noFallback:   opts.NoFallback,
 		appID:        opts.AppID,
 		secrets:      opts.Secrets,
-		stallTimeout: orDuration(opts.StallTimeout, defaultStallTimeout),
-		attempts:     orPositive(opts.Attempts, defaultAttempts),
-		retryWait:    orDuration(opts.RetryWait, defaultRetryWait),
+		stallTimeout: cmp.Or(opts.StallTimeout, defaultStallTimeout),
+		attempts:     cmp.Or(opts.Attempts, defaultAttempts),
+		retryWait:    cmp.Or(opts.RetryWait, defaultRetryWait),
 	}
-}
-
-func orDuration(value, fallback time.Duration) time.Duration {
-	if value <= 0 {
-		return fallback
-	}
-	return value
-}
-
-func orPositive(value, fallback int) int {
-	if value <= 0 {
-		return fallback
-	}
-	return value
-}
-
-func orDefault(value, fallback string) string {
-	if value == "" {
-		return fallback
-	}
-	return value
 }
 
 // Album is a Qobuz album. A search result carries everything but the track listing, which
@@ -697,7 +677,7 @@ func (a albumJSON) album() Album {
 		Artist:          a.Artist.name(),
 		Label:           a.Label.name(),
 		Genre:           a.Genre.name(),
-		Date:            orDefault(a.Date, a.DateStream),
+		Date:            cmp.Or(a.Date, a.DateStream),
 		UPC:             a.UPC,
 		TrackCount:      a.TracksCount,
 		MediaCount:      a.MediaCount,
@@ -759,23 +739,15 @@ func (item trackJSON) track() Track {
 type flexString string
 
 func (f *flexString) UnmarshalJSON(data []byte) error {
-	text := strings.TrimSpace(string(data))
-	if text == "null" {
-		*f = ""
-		return nil
-	}
-	if strings.HasPrefix(text, `"`) {
-		var s string
-		if err := json.Unmarshal(data, &s); err != nil {
-			return err
-		}
+	var s string
+	if json.Unmarshal(data, &s) == nil {
 		*f = flexString(s)
 		return nil
 	}
 
 	var number json.Number
 	if err := json.Unmarshal(data, &number); err != nil {
-		return fmt.Errorf("qobuz: id is neither string nor number: %s", text)
+		return fmt.Errorf("qobuz: id is neither string nor number: %s", data)
 	}
 	*f = flexString(number.String())
 	return nil

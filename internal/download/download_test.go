@@ -7,6 +7,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -98,12 +99,7 @@ func hasPicture(t *testing.T, path string) bool {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, block := range f.Meta {
-		if block.Type == flac.Picture {
-			return true
-		}
-	}
-	return false
+	return slices.ContainsFunc(f.Meta, func(b *flac.MetaDataBlock) bool { return b.Type == flac.Picture })
 }
 
 // The whole point: an album URL becomes a folder of tagged files with a cover.

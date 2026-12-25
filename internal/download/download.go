@@ -4,10 +4,12 @@
 package download
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -333,7 +335,7 @@ func (d *Downloader) albums(ctx context.Context, albums []qobuz.Album, artist st
 			continue
 		}
 		if d.opts.AlbumsOnly && !IsAlbum(full, artist) {
-			d.printf("skipping %s: not a full album by %s\n", full.FullTitle(), orText(artist, "one artist"))
+			d.printf("skipping %s: not a full album by %s\n", full.FullTitle(), cmp.Or(artist, "one artist"))
 			continue
 		}
 		outcome, err := d.Album(ctx, full)
@@ -404,7 +406,7 @@ func (d *Downloader) fetchTrack(ctx context.Context, track *qobuz.Track, format 
 
 func describe(file *qobuz.File) string {
 	if file.BitDepth > 0 && file.SampleRate > 0 {
-		return fmt.Sprintf("%s %d-bit/%skHz", file.Format, file.BitDepth, rate(file.SampleRate))
+		return fmt.Sprintf("%s %d-bit/%vkHz", file.Format, file.BitDepth, file.SampleRate)
 	}
 	return file.Format.String()
 }
@@ -463,9 +465,7 @@ func (d *Downloader) folderName(album *qobuz.Album, format qobuz.Format) string 
 // album, then the track template and the container's extension.
 func (d *Downloader) trackPath(album *qobuz.Album, track *qobuz.Track, format qobuz.Format, total int, extra naming.Variables) string {
 	vars := d.variables(album, track, format, total)
-	for k, v := range extra {
-		vars[k] = v
-	}
+	maps.Copy(vars, extra)
 	name := naming.Expand(d.opts.TrackFormat, vars) + "." + format.Extension()
 	// A playlist, which is what passes extra, is one flat folder whatever discs its tracks
 	// came from.
@@ -488,7 +488,7 @@ func (d *Downloader) variables(album *qobuz.Album, track *qobuz.Track, format qo
 		"label":         album.Label,
 		"genre":         album.Genre,
 		"bit_depth":     strconv.Itoa(depth),
-		"sampling_rate": rate(sampleRate),
+		"sampling_rate": fmt.Sprint(sampleRate),
 		"quality":       format.String(),
 		"id":            album.ID,
 		"upc":           album.UPC,
@@ -498,7 +498,7 @@ func (d *Downloader) variables(album *qobuz.Album, track *qobuz.Track, format qo
 	if track != nil {
 		vars["tracknumber"] = naming.Number(track.Position, total)
 		vars["tracktitle"] = track.FullTitle()
-		vars["trackartist"] = orText(track.Performer, album.Artist)
+		vars["trackartist"] = cmp.Or(track.Performer, album.Artist)
 		vars["composer"] = track.Composer
 		vars["discnumber"] = strconv.Itoa(track.Medium)
 	}
@@ -521,16 +521,11 @@ func delivered(album *qobuz.Album, format qobuz.Format) (int, float64) {
 	return depth, sampleRate
 }
 
-// rate renders a sampling rate the short way: 44.1, 48, 96, 192.
-func rate(kHz float64) string {
-	return strconv.FormatFloat(kHz, 'f', -1, 64)
-}
-
 // tagsFor is what a track is tagged with, from what Qobuz said about it and its album.
 func tagsFor(album *qobuz.Album, track *qobuz.Track, total int) *tag.Tags {
 	return &tag.Tags{
 		Title:       track.FullTitle(),
-		Artist:      orText(track.Performer, album.Artist),
+		Artist:      cmp.Or(track.Performer, album.Artist),
 		Album:       album.FullTitle(),
 		AlbumArtist: album.Artist,
 		Composer:    track.Composer,
@@ -569,13 +564,6 @@ func writeM3U(path string, names []string) error {
 		return fmt.Errorf("download: write %s: %w", path, err)
 	}
 	return nil
-}
-
-func orText(value, fallback string) string {
-	if value == "" {
-		return fallback
-	}
-	return value
 }
 
 func (d *Downloader) printf(format string, args ...any) {
