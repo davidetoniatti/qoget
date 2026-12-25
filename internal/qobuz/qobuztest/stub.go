@@ -13,28 +13,23 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
-	"regexp"
 	"runtime"
 	"strconv"
 	"strings"
 	"sync"
 	"testing"
-	"time"
 
 	"github.com/davidetoniatti/qoget/internal/qobuz"
 )
 
 // Track is one track of a stubbed album.
 type Track struct {
-	ID         int64
-	Title      string
-	Version    string
-	Seconds    int
-	Position   int
-	Medium     int
-	Performer  string // defaults to the album artist
-	Composer   string
-	Restricted bool // the account may not stream it
+	ID       int64
+	Title    string
+	Seconds  int
+	Position int
+	Medium   int
+	Composer string
 }
 
 // Album is one album the stubbed API knows about.
@@ -43,7 +38,6 @@ type Album struct {
 	Title         string
 	Version       string
 	Artist        string
-	ArtistID      int64
 	Label         string
 	Genre         string
 	Date          string
@@ -51,19 +45,18 @@ type Album struct {
 	ReleaseType   string
 	MaxBitDepth   int
 	MaxSampleRate float64
-	Unstreamable  bool
 	NoHiRes       bool
 	Tracks        []Track
 
-	// ClaimedTracks and ClaimedTotal override what the album says about itself, for the
-	// cases where Qobuz's claim and its listing disagree.
-	ClaimedTracks int
-	ClaimedTotal  int
-	OmitListing   bool
-	NumericID     bool
+	// ClaimedTotal overrides the length of the listing, for the case where Qobuz's claim
+	// and its listing disagree.
+	ClaimedTotal int
+	OmitListing  bool
+	NumericID    bool
 }
 
-func (a Album) fields() map[string]any {
+// searchJSON is an album as a search result: everything but the track listing.
+func (a Album) searchJSON() map[string]any {
 	depth, rate := a.MaxBitDepth, a.MaxSampleRate
 	if depth == 0 {
 		depth = 24
@@ -71,11 +64,6 @@ func (a Album) fields() map[string]any {
 	if rate == 0 {
 		rate = 96
 	}
-	claimed := a.ClaimedTracks
-	if claimed == 0 {
-		claimed = len(a.Tracks)
-	}
-
 	mediums := map[int]struct{}{}
 	for _, track := range a.Tracks {
 		mediums[track.Medium] = struct{}{}
@@ -86,72 +74,42 @@ func (a Album) fields() map[string]any {
 		// Qobuz quotes album ids in some responses and not in others.
 		id = json.Number(a.ID)
 	}
-	artistID := a.ArtistID
-	if artistID == 0 {
-		artistID = 50505
-	}
 	upc := a.UPC
 	if upc == "" {
 		upc = a.ID
 	}
 
 	return map[string]any{
-		"id":                     id,
-		"title":                  a.Title,
-		"version":                a.Version,
-		"artist":                 map[string]any{"name": a.Artist, "id": artistID, "slug": slug(a.Artist)},
-		"label":                  map[string]any{"name": a.Label},
-		"genre":                  map[string]any{"name": a.Genre},
-		"release_date_original":  a.Date,
-		"release_type":           a.ReleaseType,
-		"tracks_count":           claimed,
-		"media_count":            max(len(mediums), 1),
-		"duration":               3600,
-		"maximum_bit_depth":      depth,
-		"maximum_sampling_rate":  rate,
-		"streamable":             !a.Unstreamable,
-		"hires":                  !a.NoHiRes,
-		"hires_streamable":       !a.NoHiRes,
-		"parental_warning":       false,
-		"upc":                    upc,
-		"maximum_channel_count":  2,
-		"release_date_stream":    a.Date,
-		"release_date_download":  a.Date,
-		"product_type":           "album",
-		"purchasable":            true,
-		"displayable":            true,
-		"previewable":            true,
-		"sampleable":             true,
-		"downloadable":           true,
-		"popularity":             0,
-		"qobuz_id":               10000000,
-		"maximum_technical_spec": "",
+		"id":                    id,
+		"title":                 a.Title,
+		"version":               a.Version,
+		"artist":                map[string]any{"name": a.Artist, "id": 50505},
+		"label":                 map[string]any{"name": a.Label},
+		"genre":                 map[string]any{"name": a.Genre},
+		"release_date_original": a.Date,
+		"release_type":          a.ReleaseType,
+		"tracks_count":          len(a.Tracks),
+		"media_count":           max(len(mediums), 1),
+		"duration":              3600,
+		"maximum_bit_depth":     depth,
+		"maximum_sampling_rate": rate,
+		"streamable":            true,
+		"hires_streamable":      !a.NoHiRes,
+		"upc":                   upc,
 	}
 }
-
-func slug(name string) string {
-	return strings.ToLower(strings.ReplaceAll(name, " ", "-"))
-}
-
-// searchJSON is an album as a search result: everything but the track listing.
-func (a Album) searchJSON() map[string]any { return a.fields() }
 
 func (a Album) trackJSON(track Track) map[string]any {
-	performer := track.Performer
-	if performer == "" {
-		performer = a.Artist
-	}
 	item := map[string]any{
 		"id":           track.ID,
 		"title":        track.Title,
-		"version":      track.Version,
 		"duration":     track.Seconds,
 		"track_number": track.Position,
 		"media_number": track.Medium,
 		"isrc":         fmt.Sprintf("GBBKS17%05d", track.Position),
 		"copyright":    "(P) " + a.Label,
-		"streamable":   !track.Restricted,
-		"performer":    map[string]any{"name": performer, "id": 50505},
+		"streamable":   true,
+		"performer":    map[string]any{"name": a.Artist, "id": 50505},
 	}
 	if track.Composer != "" {
 		item["composer"] = map[string]any{"name": track.Composer}
@@ -161,7 +119,7 @@ func (a Album) trackJSON(track Track) map[string]any {
 
 // albumJSON is an album as album/get returns it, with its listing.
 func (a Album) albumJSON() map[string]any {
-	fields := a.fields()
+	fields := a.searchJSON()
 	if a.OmitListing {
 		return fields
 	}
@@ -200,15 +158,10 @@ type Stub struct {
 	Albums    map[string]Album
 	Playlists map[string]Playlist
 
-	// ArtistName and LabelName are what artist/get and label/get call themselves; both list
-	// every album in Albums whose id is in ArtistAlbums / LabelAlbums.
+	// ArtistName is what artist/get calls itself; it lists every album in Albums whose id is
+	// in ArtistAlbums.
 	ArtistName   string
 	ArtistAlbums []string
-	LabelName    string
-	LabelAlbums  []string
-
-	// UserID is what user/get answers with when the request carries a token.
-	UserID string
 
 	// File overrides the getFileUrl response for a correctly signed request.
 	File func(query url.Values) (int, map[string]any)
@@ -222,16 +175,8 @@ type Stub struct {
 	// artwork point back at it rather than at Qobuz.
 	BaseURL string
 
-	// NoLargeImage refuses the cover sizes the API does not publish, which is the case the
-	// fallback exists for.
-	NoLargeImage bool
-
-	// StreamFailures is how many times each stream URL answers 503 before serving the file,
-	// StreamForbidden how many times it answers 403 (an expired signed URL), and StreamStalls
-	// how many times it sends one byte and then nothing.
-	StreamFailures  int
-	StreamForbidden int
-	StreamStalls    int
+	// StreamFailures is how many times each stream URL answers 503 before serving the file.
+	StreamFailures int
 
 	mu       sync.Mutex
 	requests map[string]int
@@ -246,7 +191,6 @@ func New(albums ...Album) *Stub {
 		Search:      albums,
 		Albums:      map[string]Album{},
 		Playlists:   map[string]Playlist{},
-		UserID:      "4242",
 		requests:    map[string]int{},
 	}
 	for _, album := range albums {
@@ -296,47 +240,18 @@ func (s *Stub) handle(w http.ResponseWriter, r *http.Request) {
 
 	case strings.HasPrefix(r.URL.Path, "/stream/"):
 		// handle has already counted this request, so the first attempt sees 1.
-		switch attempt := s.Count(r.URL.Path); {
-		case attempt <= s.StreamFailures:
+		if s.Count(r.URL.Path) <= s.StreamFailures {
 			http.Error(w, "the edge is unwell", http.StatusServiceUnavailable)
-		case attempt <= s.StreamFailures+s.StreamForbidden:
-			http.Error(w, "signature expired", http.StatusForbidden)
-		case attempt <= s.StreamFailures+s.StreamForbidden+s.StreamStalls:
-			w.Header().Set("Content-Length", strconv.Itoa(len(FixtureBytes("blank.flac"))))
-			_, _ = w.Write([]byte("f"))
-			w.(http.Flusher).Flush()
-			select {
-			case <-r.Context().Done():
-			case <-time.After(30 * time.Second):
-			}
-		default:
-			_, _ = w.Write(FixtureBytes("blank.flac"))
+			return
 		}
+		_, _ = w.Write(FixtureBytes("blank.flac"))
 
 	case strings.HasPrefix(r.URL.Path, "/image/"):
 		if strings.Contains(r.URL.Path, "_max.jpg") || strings.Contains(r.URL.Path, "_org.jpg") {
-			if s.NoLargeImage {
-				http.NotFound(w, r)
-				return
-			}
 			_, _ = w.Write(LargeCoverBytes())
 			return
 		}
 		_, _ = w.Write(FixtureBytes("cover.jpg"))
-
-	case strings.HasSuffix(r.URL.Path, "/user/get"):
-		if r.Header.Get("X-User-Auth-Token") == "" {
-			WriteJSON(w, http.StatusUnauthorized, map[string]any{
-				"status": "error", "code": 401, "message": "User authentication is required.",
-			})
-			return
-		}
-		WriteJSON(w, http.StatusOK, map[string]any{
-			"id": json.Number(s.UserID), "email": "user@example.com", "display_name": "Listener",
-			"country_code": "IT",
-			"subscription": map[string]any{"offer": "studio", "periodicity": "annual", "end_date": "2027-12-26", "is_canceled": false},
-			"credential":   map[string]any{"label": "Qobuz Studio", "description": "Qobuz Studio"},
-		})
 
 	case strings.HasSuffix(r.URL.Path, "/album/search"):
 		items := make([]map[string]any, 0, len(s.Search))
@@ -351,9 +266,7 @@ func (s *Stub) handle(w http.ResponseWriter, r *http.Request) {
 	case strings.HasSuffix(r.URL.Path, "/album/get"):
 		album, known := s.Albums[query.Get("album_id")]
 		if !known {
-			WriteJSON(w, http.StatusNotFound, map[string]any{
-				"status": "error", "code": 404, "message": "Album not found",
-			})
+			refuse(w, http.StatusNotFound, "Album not found")
 			return
 		}
 		WriteJSON(w, http.StatusOK, s.withImage(album.albumJSON(), album.ID))
@@ -361,32 +274,12 @@ func (s *Stub) handle(w http.ResponseWriter, r *http.Request) {
 	case strings.HasSuffix(r.URL.Path, "/track/get"):
 		album, track, found := s.findTrack(query.Get("track_id"))
 		if !found {
-			WriteJSON(w, http.StatusNotFound, map[string]any{
-				"status": "error", "code": 404, "message": "Track not found",
-			})
+			refuse(w, http.StatusNotFound, "Track not found")
 			return
 		}
 		item := album.trackJSON(track)
 		item["album"] = s.withImage(album.searchJSON(), album.ID)
 		WriteJSON(w, http.StatusOK, item)
-
-	case strings.HasSuffix(r.URL.Path, "/track/search"):
-		var items []map[string]any
-		for _, album := range s.Search {
-			for _, track := range album.Tracks {
-				item := album.trackJSON(track)
-				item["album"] = s.withImage(album.searchJSON(), album.ID)
-				items = append(items, item)
-			}
-		}
-		WriteJSON(w, http.StatusOK, map[string]any{
-			"tracks": map[string]any{"limit": 15, "offset": 0, "total": len(items), "items": items},
-		})
-
-	case strings.HasSuffix(r.URL.Path, "/artist/search"):
-		WriteJSON(w, http.StatusOK, map[string]any{
-			"artists": map[string]any{"items": []map[string]any{{"id": 50505, "name": s.ArtistName}}},
-		})
 
 	case strings.HasSuffix(r.URL.Path, "/artist/get"):
 		WriteJSON(w, http.StatusOK, map[string]any{
@@ -394,25 +287,10 @@ func (s *Stub) handle(w http.ResponseWriter, r *http.Request) {
 			"albums": s.listing(s.ArtistAlbums, query),
 		})
 
-	case strings.HasSuffix(r.URL.Path, "/label/get"):
-		WriteJSON(w, http.StatusOK, map[string]any{
-			"id": 7890, "name": s.LabelName,
-			"albums": s.listing(s.LabelAlbums, query),
-		})
-
-	case strings.HasSuffix(r.URL.Path, "/playlist/search"):
-		var items []map[string]any
-		for _, p := range s.Playlists {
-			items = append(items, map[string]any{"id": json.Number(p.ID), "name": p.Name, "owner": map[string]any{"name": p.Owner}})
-		}
-		WriteJSON(w, http.StatusOK, map[string]any{"playlists": map[string]any{"items": items}})
-
 	case strings.HasSuffix(r.URL.Path, "/playlist/get"):
 		p, known := s.Playlists[query.Get("playlist_id")]
 		if !known {
-			WriteJSON(w, http.StatusNotFound, map[string]any{
-				"status": "error", "code": 404, "message": "Playlist not found",
-			})
+			refuse(w, http.StatusNotFound, "Playlist not found")
 			return
 		}
 		items := make([]map[string]any, 0, len(p.Tracks))
@@ -439,13 +317,10 @@ func (s *Stub) handle(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// listing pages a set of album ids the way artist/get and label/get do.
+// listing pages a set of album ids the way artist/get does.
 func (s *Stub) listing(ids []string, query url.Values) map[string]any {
 	offset, _ := strconv.Atoi(query.Get("offset"))
 	limit, _ := strconv.Atoi(query.Get("limit"))
-	if limit <= 0 {
-		limit = 50
-	}
 	items := []map[string]any{}
 	for i := offset; i < len(ids) && i < offset+limit; i++ {
 		album := s.Albums[ids[i]]
@@ -468,9 +343,7 @@ func (s *Stub) findTrack(id string) (Album, Track, bool) {
 func (s *Stub) serveFileURL(w http.ResponseWriter, r *http.Request) {
 	query := r.URL.Query()
 	if !SignedWith(query, s.ValidSecret) {
-		WriteJSON(w, http.StatusBadRequest, map[string]any{
-			"status": "error", "code": 400, "message": "Invalid Request Signature",
-		})
+		refuse(w, http.StatusBadRequest, "Invalid Request Signature")
 		return
 	}
 
@@ -553,9 +426,6 @@ func PlayerBundle(appID string, secrets ...string) string {
 // player appends, then cut into three fragments.
 func splitSecret(secret string) (seed, info, extras string) {
 	encoded := base64.StdEncoding.EncodeToString([]byte(secret))
-	if !regexp.MustCompile(`^[\w=]+$`).MatchString(encoded) {
-		panic("test secret does not survive the bundle's own character set: " + secret)
-	}
 	padded := encoded + strings.Repeat("x", 44)
 	return padded[:10], padded[10:30], padded[30:]
 }
@@ -571,4 +441,9 @@ func WriteJSON(w http.ResponseWriter, status int, body map[string]any) {
 func MustAtoi(s string) int {
 	n, _ := strconv.Atoi(s)
 	return n
+}
+
+// refuse answers with the error envelope Qobuz uses.
+func refuse(w http.ResponseWriter, status int, message string) {
+	WriteJSON(w, status, map[string]any{"status": "error", "code": status, "message": message})
 }
