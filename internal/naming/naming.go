@@ -4,6 +4,7 @@ package naming
 
 import (
 	"fmt"
+	"regexp"
 	"strings"
 	"unicode"
 	"unicode/utf8"
@@ -61,10 +62,15 @@ func Names() []string {
 // leaves room for the extension and for the temporary suffix a download uses.
 const maxComponent = 200
 
+// deviceName matches what Windows takes for a device rather than a file, whatever extension
+// follows.
+var deviceName = regexp.MustCompile(`(?i)^(CON|PRN|AUX|NUL|(COM|LPT)[1-9¹²³]) ?(\.|$)`)
+
 // Sanitize makes s safe as one path component on every filesystem this runs on: the
 // separators and the characters Windows refuses are replaced, control characters dropped,
-// dots and spaces at either end trimmed, the length bounded. An empty result becomes "Unknown"
-// rather than nothing, since a nameless file would not be a file.
+// dots and spaces at either end trimmed, the length bounded. A Windows device name gets a
+// leading underscore on every system, so that a library can be moved between them. An empty
+// result becomes "Unknown" rather than nothing, since a nameless file would not be a file.
 func Sanitize(s string) string {
 	var b strings.Builder
 	for _, r := range s {
@@ -81,6 +87,9 @@ func Sanitize(s string) string {
 	out := strings.Join(strings.Fields(b.String()), " ")
 	out = strings.TrimRight(out, ". ")
 	out = strings.TrimLeft(out, ". ")
+	if deviceName.MatchString(out) {
+		out = "_" + out
+	}
 	if len(out) > maxComponent {
 		out = truncate(out, maxComponent)
 	}
