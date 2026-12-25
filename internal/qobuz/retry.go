@@ -38,7 +38,8 @@ func worthRepeating(err error) bool {
 	switch {
 	case err == nil:
 		return false
-	case errors.Is(err, ErrUnavailable), errors.Is(err, ErrNoAuthToken), errors.Is(err, ErrWrongContainer):
+	case errors.Is(err, ErrUnavailable), errors.Is(err, ErrNoAuthToken),
+		errors.Is(err, ErrWrongContainer), errors.Is(err, ErrLowerQuality):
 		return false
 	case errors.As(err, new(*fs.PathError)), errors.As(err, new(*os.LinkError)):
 		// The disk, not the network: the same write fails the same way.

@@ -226,6 +226,51 @@ func TestFileURLFallsBackWhenTheQualityIsNotAvailable(t *testing.T) {
 	}
 }
 
+// Qobuz answers a request it cannot meet with a lower quality and no error, so not asking for
+// less is only half of refusing it.
+func TestALowerQualityThanAskedForIsAcceptedOnlyWithFallback(t *testing.T) {
+	for _, tc := range []struct {
+		name       string
+		noFallback bool
+	}{
+		{"fallback", false},
+		{"no fallback", true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var server *httptest.Server
+			server, formats := fileURLServer(t, func(_ int, w http.ResponseWriter, query url.Values) bool {
+				if !qobuztest.SignedWith(query, "good") {
+					return refuse(w, http.StatusBadRequest)
+				}
+				qobuztest.WriteJSON(w, http.StatusOK, map[string]any{
+					"url": server.URL + "/stream", "format_id": int(qobuz.FormatFLAC),
+				})
+				return true
+			})
+			client := qobuz.New(qobuz.Options{
+				APIURL: server.URL, AuthToken: "token", AppID: "798273057", Secrets: []string{"good", "bad"},
+				NoFallback: tc.noFallback, RetryWait: time.Millisecond,
+			})
+
+			path := filepath.Join(t.TempDir(), "01 - First Song.flac")
+			file, err := client.Fetch(context.Background(), "10000001", qobuz.FormatHiRes, path, nil)
+			switch {
+			case !tc.noFallback:
+				if err != nil || file.Format != qobuz.FormatFLAC {
+					t.Errorf("Fetch = %+v, %v, want the flac-16 on offer", file, err)
+				}
+			case err == nil:
+				t.Errorf("Fetch accepted %s for %s", file.Format, qobuz.FormatHiRes)
+			case !strings.Contains(err.Error(), "flac-16") || !strings.Contains(err.Error(), "flac-24-192"):
+				t.Errorf("Fetch error = %v, want it to name both qualities", err)
+			}
+			if got := formats(); !slices.Equal(got, []int{27}) {
+				t.Errorf("formats requested = %v, want [27]", got)
+			}
+		})
+	}
+}
+
 // A caller that leaves while a secret is being refused gets its own reason back, not the
 // refusal, and no further combination is tried.
 func TestFileURLStopsWithItsCaller(t *testing.T) {

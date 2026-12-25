@@ -67,6 +67,10 @@ var ErrUnavailable = errors.New("qobuz: no full-length stream available")
 // file was named for, which no later attempt can change.
 var ErrWrongContainer = errors.New("qobuz: the stream is not the container the file was named for")
 
+// ErrLowerQuality means Qobuz offered a lower quality than the one asked for to a client that
+// refuses to settle for less.
+var ErrLowerQuality = errors.New("qobuz: only a lower quality is available")
+
 // Client talks to Qobuz's own API.
 type Client struct {
 	http *http.Client
@@ -403,7 +407,7 @@ func (c *Client) FileURL(ctx context.Context, trackID string, preferred Format) 
 				// would lower the quality over a passing failure.
 				return nil, fmt.Errorf("qobuz: no stream URL for track %s: %w", trackID, err)
 			}
-			if errors.Is(err, ErrUnavailable) {
+			if errors.Is(err, ErrUnavailable) || errors.Is(err, ErrLowerQuality) {
 				// The signature was accepted and the answer was no; another secret will
 				// get the same answer.
 				lastErr = err
@@ -459,6 +463,11 @@ func (c *Client) signedFileURL(ctx context.Context, trackID string, format Forma
 		// the audio is.
 		return nil, fmt.Errorf("qobuz: track %s came back as %s, not %s: %w",
 			trackID, delivered, format, ErrWrongContainer)
+	}
+	// Within one container a higher format_id is a higher quality.
+	if c.noFallback && delivered < format {
+		return nil, fmt.Errorf("qobuz: track %s came back as %s, not %s: %w",
+			trackID, delivered, format, ErrLowerQuality)
 	}
 
 	return &File{
