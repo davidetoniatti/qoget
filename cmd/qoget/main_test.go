@@ -18,8 +18,16 @@ import (
 	"github.com/davidetoniatti/qoget/internal/qobuz/qobuztest"
 )
 
-// TestMain keeps every test off the network: a request nobody stubbed fails.
+// TestMain keeps every test off the network: a request nobody stubbed fails. Streams and
+// covers do not go through http.DefaultTransport, but they do through the proxy of the
+// environment: here one that refuses, which net/http never uses for this machine.
 func TestMain(m *testing.M) {
+	for _, name := range []string{"HTTP_PROXY", "HTTPS_PROXY"} {
+		_ = os.Setenv(name, "http://127.0.0.1:1")
+	}
+	for _, name := range []string{"NO_PROXY", "no_proxy", "REQUEST_METHOD"} {
+		_ = os.Unsetenv(name)
+	}
 	http.DefaultTransport = roundTrip(func(r *http.Request) (*http.Response, error) {
 		return nil, errors.New("test: no network")
 	})
