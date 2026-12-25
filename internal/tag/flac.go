@@ -8,6 +8,10 @@ import (
 	"github.com/go-flac/go-flac"
 )
 
+// maxBlockLength is what the 24-bit length of a metadata block can say. go-flac drops the
+// higher bits without an error, which corrupts the file.
+const maxBlockLength = 1<<24 - 1
+
 // writeFLAC replaces the Vorbis comment and picture blocks and saves the file. go-flac's Save
 // truncates its target before writing, so it never gets the track itself: a partial file under
 // the final name would pass for a finished download on the next run.
@@ -49,11 +53,13 @@ func writeFLAC(path string, t *Tags) error {
 	f.Meta = append(f.Meta, &commentBlock)
 
 	if len(t.Cover) > 0 {
-		// Artwork is an extra: a cover that does not decode is left out, not an untagged track.
+		// Artwork is an extra: a cover that does not decode, or is too large for a block, is
+		// left out rather than failing the write.
 		picture, err := flacpicture.NewFromImageData(flacpicture.PictureTypeFrontCover, "", t.Cover, t.coverMIME())
 		if err == nil {
-			pictureBlock := picture.Marshal()
-			f.Meta = append(f.Meta, &pictureBlock)
+			if pictureBlock := picture.Marshal(); len(pictureBlock.Data) <= maxBlockLength {
+				f.Meta = append(f.Meta, &pictureBlock)
+			}
 		}
 	}
 	return replaceFLAC(path, f)

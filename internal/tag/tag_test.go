@@ -142,12 +142,22 @@ func TestWriteRefusesOtherContainers(t *testing.T) {
 
 // Artwork a FLAC cannot hold costs the picture, never the other tags.
 func TestWriteFLACLeavesOutUnusableCovers(t *testing.T) {
+	// A block length is 24 bits, and 42 bytes of the block are not image data: eight 32-bit
+	// fields and "image/jpeg".
+	const largest = 1<<24 - 1 - 42
+	padded := func(size int) []byte {
+		cover := make([]byte, size)
+		copy(cover, qobuztest.FixtureBytes("cover.jpg"))
+		return cover
+	}
 	for name, tc := range map[string]struct {
 		cover    []byte
 		pictures int
 	}{
 		"not an image": {[]byte("<html>not found</html>"), 0},
 		"truncated":    {qobuztest.FixtureBytes("cover.jpg")[:100], 0},
+		"largest":      {padded(largest), 1},
+		"too large":    {padded(largest + 1), 0},
 	} {
 		t.Run(name, func(t *testing.T) {
 			path := filepath.Join(t.TempDir(), "01. Opening Track.flac")
