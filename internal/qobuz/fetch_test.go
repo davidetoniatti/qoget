@@ -355,6 +355,7 @@ func TestSaveImageRepeatsAPassingFailure(t *testing.T) {
 	}{
 		{"on the size asked for", map[string][]int{larger: {503, 503}}, []string{larger, larger, larger}},
 		{"on the published one", map[string][]int{larger: {404}, published: {429}}, []string{larger, published, published}},
+		{"but not a refusal", map[string][]int{larger: {403}}, []string{larger, published}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			var requested []string

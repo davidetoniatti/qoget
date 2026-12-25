@@ -49,8 +49,8 @@ func (c *Client) retry(ctx context.Context, down *bool, try func() error) error 
 // statusError is an HTTP status this package could not use, kept typed so that a server
 // having a bad minute can be told from one that has given an answer.
 type statusError struct {
-	// path is the API call or the player page, and empty for a stream: a stream is neither
-	// and has no message body worth quoting.
+	// path is the API call, the player page or the image, and empty for a stream: its address
+	// is signed and expires, and it has no message body worth quoting.
 	path    string
 	code    int
 	message string
@@ -91,6 +91,7 @@ func worthRepeating(err error) bool {
 	if errors.As(err, &status) {
 		return status.code == http.StatusRequestTimeout ||
 			status.code == http.StatusTooManyRequests ||
+			// A stream URL that has expired; the next attempt asks for another.
 			(status.path == "" && status.code == http.StatusForbidden) ||
 			status.code >= http.StatusInternalServerError
 	}
