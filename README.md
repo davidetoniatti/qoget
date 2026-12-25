@@ -120,7 +120,8 @@ qoget info https://www.qobuz.com/it-it/album/another-album-another-artist/000000
 ### Flags
 
 Available on `dl`, `search`, `lucky` and `info`. Each defaults to the configuration value in
-the second column.
+the second column. Flags may come before or after the arguments; after `--` everything is an
+argument, so a search term starting with `-` goes there (`qoget search artist name -- -live`).
 
 | Flag | Config key | Description |
 | --- | --- | --- |

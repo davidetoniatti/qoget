@@ -24,11 +24,11 @@ func (env *environment) download(ctx context.Context, args []string) error {
 	}
 	var listFile string
 	fs.StringVar(&listFile, "i", "", "read URLs from this file, one per line")
-	if err := fs.Parse(args); err != nil {
+	targets, err := parseArgs(fs, args)
+	if err != nil {
 		return err
 	}
 
-	targets := fs.Args()
 	if listFile != "" {
 		targets = append(targets, listFile)
 	}
@@ -118,14 +118,15 @@ func (env *environment) info(ctx context.Context, args []string) error {
 	if err != nil {
 		return err
 	}
-	if err := fs.Parse(args); err != nil {
+	rest, err := parseArgs(fs, args)
+	if err != nil {
 		return err
 	}
-	if fs.NArg() != 1 {
+	if len(rest) != 1 {
 		fs.Usage()
 		return errors.New("info takes one URL")
 	}
-	l, err := link.Parse(fs.Arg(0))
+	l, err := link.Parse(rest[0])
 	if err != nil {
 		return err
 	}
@@ -213,10 +214,11 @@ func (env *environment) search(ctx context.Context, args []string) error {
 	var limit int
 	fs.StringVar(&kind, "t", "album", "what to search for: album, track, artist or playlist")
 	fs.IntVar(&limit, "l", f.cfg.Limit, "how many results to show")
-	if err := fs.Parse(args); err != nil {
+	terms, err := parseArgs(fs, args)
+	if err != nil {
 		return err
 	}
-	query := strings.Join(fs.Args(), " ")
+	query := strings.Join(terms, " ")
 	if strings.TrimSpace(query) == "" {
 		fs.Usage()
 		return errors.New("search needs a query")
@@ -264,10 +266,11 @@ func (env *environment) lucky(ctx context.Context, args []string) error {
 	var count int
 	fs.StringVar(&kind, "t", "album", "what to search for: album, track, artist or playlist")
 	fs.IntVar(&count, "n", 1, "how many results to download")
-	if err := fs.Parse(args); err != nil {
+	terms, err := parseArgs(fs, args)
+	if err != nil {
 		return err
 	}
-	query := strings.Join(fs.Args(), " ")
+	query := strings.Join(terms, " ")
 	if strings.TrimSpace(query) == "" {
 		fs.Usage()
 		return errors.New("lucky needs a query")

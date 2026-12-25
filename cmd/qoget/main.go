@@ -123,6 +123,7 @@ func (env *environment) newFlagSet(name, synopsis string) (*flag.FlagSet, *downl
 	fs.Usage = func() {
 		fmt.Fprintf(env.stderr, "Usage: qoget %s\n\nFlags:\n", synopsis)
 		fs.PrintDefaults()
+		fmt.Fprint(env.stderr, "\nFlags may also follow the arguments. After \"--\" everything is an argument, even if it\nstarts with \"-\".\n")
 	}
 
 	f := &downloadFlags{cfg: cfg}
@@ -140,6 +141,24 @@ func (env *environment) newFlagSet(name, synopsis string) (*flag.FlagSet, *downl
 	fs.StringVar(&f.folderFormat, "folder-format", cfg.FolderFormat, "template for the album folder")
 	fs.StringVar(&f.trackFormat, "track-format", cfg.TrackFormat, "template for the track file")
 	return fs, f, nil
+}
+
+// parseArgs parses args and returns the positional ones. The flag package stops at the first
+// of those; flags are accepted after them too, up to a "--".
+func parseArgs(fs *flag.FlagSet, args []string) ([]string, error) {
+	var positional []string
+	for {
+		if err := fs.Parse(args); err != nil {
+			return nil, err
+		}
+		rest := fs.Args()
+		parsed := args[:len(args)-len(rest)]
+		if len(rest) == 0 || len(parsed) > 0 && parsed[len(parsed)-1] == "--" {
+			return append(positional, rest...), nil
+		}
+		positional = append(positional, rest[0])
+		args = rest[1:]
+	}
 }
 
 // session is a configured client and downloader.

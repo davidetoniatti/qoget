@@ -1,6 +1,11 @@
 package main
 
 import (
+	"context"
+	"errors"
+	"flag"
+	"io"
+	"net/http"
 	"os"
 	"path/filepath"
 	"slices"
@@ -9,6 +14,14 @@ import (
 
 	"github.com/davidetoniatti/qoget/internal/link"
 )
+
+// TestMain keeps every test off the network: a request nobody stubbed fails.
+func TestMain(m *testing.M) {
+	http.DefaultTransport = roundTrip(func(r *http.Request) (*http.Response, error) {
+		return nil, errors.New("test: no network")
+	})
+	os.Exit(m.Run())
+}
 
 func TestSelection(t *testing.T) {
 	for _, tc := range []struct {
@@ -77,5 +90,73 @@ func TestRunWithoutArgumentsPrintsUsage(t *testing.T) {
 	}
 	if err := run([]string{"nonsense"}, strings.NewReader(""), &out, &out); err == nil {
 		t.Error("an unknown command should fail")
+	}
+}
+
+func TestFlagsMayFollowTheArguments(t *testing.T) {
+	for _, tc := range []struct {
+		args       []string
+		quality    string
+		albumsOnly bool
+		want       []string
+	}{
+		{[]string{"-q", "mp3-320", "a", "b"}, "mp3-320", false, []string{"a", "b"}},
+		{[]string{"a", "-q", "mp3-320"}, "mp3-320", false, []string{"a"}},
+		{[]string{"a", "-albums-only", "b", "-q=flac-16", "c"}, "flac-16", true, []string{"a", "b", "c"}},
+		{[]string{"a", "--", "-q", "b"}, "", false, []string{"a", "-q", "b"}},
+		{[]string{"--", "a", "--", "-q"}, "", false, []string{"a", "--", "-q"}},
+		{[]string{"a", "-", "-albums-only"}, "", true, []string{"a", "-"}},
+		{nil, "", false, nil},
+	} {
+		fs := flag.NewFlagSet("test", flag.ContinueOnError)
+		quality := fs.String("q", "", "")
+		albumsOnly := fs.Bool("albums-only", false, "")
+		got, err := parseArgs(fs, tc.args)
+		if err != nil {
+			t.Errorf("parseArgs(%q): %v", tc.args, err)
+			continue
+		}
+		if !slices.Equal(got, tc.want) || *quality != tc.quality || *albumsOnly != tc.albumsOnly {
+			t.Errorf("parseArgs(%q) = %q, -q %q, -albums-only %v", tc.args, got, *quality, *albumsOnly)
+		}
+	}
+
+	fs := flag.NewFlagSet("test", flag.ContinueOnError)
+	fs.SetOutput(io.Discard)
+	if _, err := parseArgs(fs, []string{"a", "-nonsense"}); err == nil {
+		t.Error("an unknown flag after an argument should be refused")
+	}
+}
+
+func TestCommandsTakeFlagsAfterTheArguments(t *testing.T) {
+	for name, command := range map[string]func(*environment, context.Context, []string) error{
+		"dl":     (*environment).download,
+		"search": (*environment).search,
+		"lucky":  (*environment).lucky,
+		"info":   (*environment).info,
+	} {
+		env, _ := testEnvironment(t, strings.NewReader(""))
+		// A quality nobody sells stops the command before it asks Qobuz for anything, and
+		// only if the flag was read as one.
+		err := command(env, context.Background(), []string{"track:1", "-q", "nonsense"})
+		if err == nil || !strings.Contains(err.Error(), "nonsense") || strings.Contains(err.Error(), "-q") {
+			t.Errorf("%s: err = %v, want the quality refused", name, err)
+		}
+		if err := command(env, context.Background(), []string{"track:1", "-h"}); !errors.Is(err, flag.ErrHelp) {
+			t.Errorf("%s: err = %v, want the help", name, err)
+		}
+	}
+}
+
+func TestLuckySearchesOnlyForTheQuery(t *testing.T) {
+	requests := stubQobuz(t, `{"tracks":{"items":[]}}`)
+	env, _ := testEnvironment(t, strings.NewReader(""))
+	_ = env.lucky(context.Background(), []string{"song", "title", "-t", "track", "--", "-live"})
+	if len(*requests) != 1 {
+		t.Fatalf("%d requests, want 1", len(*requests))
+	}
+	u := (*requests)[0].URL
+	if !strings.HasSuffix(u.Path, "/track/search") || u.Query().Get("query") != "song title -live" {
+		t.Errorf("searched %s for %q", u.Path, u.Query().Get("query"))
 	}
 }
