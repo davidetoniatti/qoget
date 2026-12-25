@@ -62,7 +62,7 @@ func (env *environment) login(ctx context.Context, args []string) error {
 		return errors.New("no token given")
 	}
 
-	client := qobuz.New(qobuz.Options{AuthToken: token, AppID: cfg.AppID, Secrets: cfg.Secrets})
+	client := qobuz.New(qobuz.Options{AuthToken: token})
 	user, err := client.User(ctx)
 	if err != nil {
 		return fmt.Errorf("the token was refused: %w", err)
@@ -145,7 +145,7 @@ func (env *environment) await(ctx context.Context, read func() (string, error)) 
 
 const configHelp = `Usage: qoget config <show|path|set KEY VALUE|reset>
 
-  show             print the settings (token and secrets hidden)
+  show             print the settings (token hidden)
   path             print where the settings file is
   set KEY VALUE    change one setting
   reset            write the defaults, keeping the token

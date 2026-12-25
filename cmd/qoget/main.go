@@ -180,8 +180,6 @@ func (env *environment) session(f *downloadFlags) (*session, error) {
 	client := qobuz.New(qobuz.Options{
 		AuthToken:  f.cfg.AuthToken,
 		NoFallback: f.cfg.NoFallback,
-		AppID:      f.cfg.AppID,
-		Secrets:    f.cfg.Secrets,
 	})
 	downloader, err := download.New(download.Options{
 		Client:        client,

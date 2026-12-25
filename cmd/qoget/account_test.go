@@ -32,7 +32,7 @@ func TestSavingLeavesTheEnvironmentOut(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			env, out := testEnvironment(t, strings.NewReader(""))
-			file := `{"auth_token":"FILETOKEN","app_id":"123456789","secrets":["secret"],"quality":"flac-16","directory":"~/music","folder_format":""}`
+			file := `{"auth_token":"FILETOKEN","quality":"flac-16","directory":"~/music","folder_format":""}`
 			if err := os.WriteFile(env.configPath, []byte(file), 0o600); err != nil {
 				t.Fatal(err)
 			}

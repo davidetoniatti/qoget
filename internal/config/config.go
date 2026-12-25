@@ -23,11 +23,6 @@ type Config struct {
 	// is the only credential there is.
 	AuthToken string `json:"auth_token"`
 
-	// AppID and Secrets are what the web player publishes. Written into the file by hand,
-	// they save a run from fetching the player bundle; nothing here fills them in.
-	AppID   string   `json:"app_id,omitempty"`
-	Secrets []string `json:"secrets,omitempty"`
-
 	Directory    string `json:"directory"`
 	Quality      string `json:"quality"`
 	Limit        int    `json:"limit"`
@@ -185,14 +180,11 @@ func (c *Config) Set(key, value string) error {
 	return setter(c, value)
 }
 
-// Redacted is the configuration with the token and secrets hidden, for printing.
+// Redacted is the configuration with the token hidden, for printing.
 func (c *Config) Redacted() *Config {
 	out := *c
 	if out.AuthToken != "" {
 		out.AuthToken = "<set, " + strconv.Itoa(len(c.AuthToken)) + " characters>"
-	}
-	if len(out.Secrets) > 0 {
-		out.Secrets = []string{"<" + strconv.Itoa(len(c.Secrets)) + " secrets>"}
 	}
 	return &out
 }

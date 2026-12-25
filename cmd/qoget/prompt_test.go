@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/davidetoniatti/qoget/internal/config"
+	"github.com/davidetoniatti/qoget/internal/qobuz/qobuztest"
 )
 
 // testEnvironment runs commands against a settings file of its own, with nothing coming
@@ -23,8 +24,7 @@ func testEnvironment(t *testing.T, stdin io.Reader) (*environment, *strings.Buil
 		t.Setenv(name, "")
 	}
 	cfg := config.Default()
-	cfg.AuthToken, cfg.AppID, cfg.Secrets = "FILETOKEN", "123456789", []string{"secret"}
-	cfg.Directory = dir
+	cfg.AuthToken, cfg.Directory = "FILETOKEN", dir
 	path := filepath.Join(dir, "config.json")
 	if err := config.Save(path, cfg); err != nil {
 		t.Fatal(err)
@@ -38,14 +38,23 @@ type roundTrip func(*http.Request) (*http.Response, error)
 func (f roundTrip) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
 
 // stubQobuz answers every API call with body, keeping the test off the network, and
-// returns the requests made so far.
+// returns the calls made so far. Reading the web player, which comes before the first call,
+// is not one of them.
 func stubQobuz(t *testing.T, body string) *[]*http.Request {
 	t.Helper()
 	var requests []*http.Request
 	real := http.DefaultTransport
 	http.DefaultTransport = roundTrip(func(r *http.Request) (*http.Response, error) {
-		requests = append(requests, r)
-		return &http.Response{StatusCode: http.StatusOK, Header: http.Header{}, Body: io.NopCloser(strings.NewReader(body)), Request: r}, nil
+		answer := body
+		switch {
+		case r.URL.Path == "/login":
+			answer = `<script src="/resources/8.2.0/bundle.js"></script>`
+		case strings.HasSuffix(r.URL.Path, "/bundle.js"):
+			answer = qobuztest.PlayerBundle("123456789", "secret")
+		default:
+			requests = append(requests, r)
+		}
+		return &http.Response{StatusCode: http.StatusOK, Header: http.Header{}, Body: io.NopCloser(strings.NewReader(answer)), Request: r}, nil
 	})
 	t.Cleanup(func() { http.DefaultTransport = real })
 	return &requests

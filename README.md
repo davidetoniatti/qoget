@@ -149,7 +149,7 @@ File: `~/.config/qoget/config.json` (`$XDG_CONFIG_HOME/qoget/config.json`, or th
 `$QOGET_CONFIG`). Created by `qoget login` with mode `0600`.
 
 ```sh
-qoget config show                       # token and secrets redacted
+qoget config show                       # token redacted
 qoget config set quality flac-24-96
 qoget config set directory ~/Music/Qobuz
 qoget config set embed_art true
