@@ -66,7 +66,7 @@ func (env *environment) login(ctx context.Context, args []string) error {
 	client := qobuz.New(qobuz.Options{AuthToken: token})
 	user, err := client.User(ctx)
 	if err != nil {
-		return fmt.Errorf("the token was refused: %w", err)
+		return fmt.Errorf("could not check the token: %w", err)
 	}
 	cfg.AuthToken = token
 	if err := config.Save(env.configPath, cfg); err != nil {

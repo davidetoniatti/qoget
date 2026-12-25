@@ -127,6 +127,15 @@ func TestConfigRepairsABrokenFile(t *testing.T) {
 	}
 }
 
+// Only Qobuz can refuse a token; not reaching it says nothing about the one given.
+func TestLoginFailsWithoutBlamingTheToken(t *testing.T) {
+	env, _ := testEnvironment(t, strings.NewReader(""))
+	err := env.login(context.Background(), []string{"-token", "NEWTOKEN"})
+	if err == nil || strings.Contains(err.Error(), "refused") || !strings.Contains(err.Error(), "no network") {
+		t.Errorf("err = %v, want the network blamed", err)
+	}
+}
+
 // Without a token Qobuz refuses everything, so the user is told to sign in before it is asked.
 func TestCommandsNeedAToken(t *testing.T) {
 	requests := stubQobuz(t, `{}`)
