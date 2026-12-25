@@ -62,11 +62,8 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) error {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
-	configPath, err := config.Path()
-	if err != nil && args[0] != "version" {
-		return err
-	}
-	env := &environment{stdin: stdin, stdout: stdout, stderr: stderr, configPath: configPath}
+	env := &environment{stdin: stdin, stdout: stdout, stderr: stderr}
+	env.configPath, env.configErr = config.Path()
 	switch command, rest := args[0], args[1:]; command {
 	case "dl", "download":
 		return env.download(ctx, rest)
@@ -96,6 +93,9 @@ type environment struct {
 	stdin          io.Reader
 	stdout, stderr io.Writer
 	configPath     string
+	// configErr is why there is no configPath. It stops the commands that use the settings, but
+	// not their help.
+	configErr error
 }
 
 // downloadFlags are the flags the downloading commands share. Each starts from the
@@ -106,7 +106,7 @@ type downloadFlags struct {
 }
 
 func (env *environment) newFlagSet(name, synopsis string) (*flag.FlagSet, *downloadFlags, error) {
-	cfg, err := config.Load(env.configPath)
+	cfg, err := config.Load(env.configPath) // the defaults when there is no path, for the help
 	if err != nil {
 		return nil, nil, err
 	}
@@ -155,12 +155,18 @@ func parseArgs(fs *flag.FlagSet, args []string) ([]string, error) {
 	}
 }
 
+// session is what the commands that ask Qobuz for something share. The options still lack the
+// directory and the history, which only a download needs: see downloader.
 type session struct {
-	client     *qobuz.Client
-	downloader *download.Downloader
+	cfg     *config.Config
+	client  *qobuz.Client
+	options download.Options
 }
 
 func (env *environment) session(f *downloadFlags) (*session, error) {
+	if env.configErr != nil {
+		return nil, env.configErr
+	}
 	if f.cfg.AuthToken == "" {
 		return nil, errors.New("no account token: run \"qoget login\" first (or set QOGET_AUTH_TOKEN)")
 	}
@@ -176,29 +182,12 @@ func (env *environment) session(f *downloadFlags) (*session, error) {
 		return nil, err
 	}
 
-	directory, err := config.ExpandHome(f.cfg.Directory)
-	if err != nil {
-		return nil, err
-	}
-
-	var store *history.Store
-	if !f.cfg.NoHistory {
-		path, err := config.HistoryPath()
-		if err != nil {
-			return nil, err
-		}
-		if store, err = history.Open(path); err != nil {
-			return nil, err
-		}
-	}
-
 	client := qobuz.New(qobuz.Options{
 		AuthToken:  f.cfg.AuthToken,
 		NoFallback: f.cfg.NoFallback,
 	})
-	downloader, err := download.New(download.Options{
+	return &session{cfg: f.cfg, client: client, options: download.Options{
 		Client:        client,
-		Directory:     directory,
 		Quality:       format,
 		NoFallback:    f.cfg.NoFallback,
 		FolderFormat:  f.cfg.FolderFormat,
@@ -209,14 +198,27 @@ func (env *environment) session(f *downloadFlags) (*session, error) {
 		AlbumM3U:      f.cfg.AlbumM3U,
 		NoPlaylistM3U: f.cfg.NoM3U,
 		AlbumsOnly:    f.cfg.AlbumsOnly,
-		History:       store,
 		Out:           env.stdout,
 		Interactive:   isTerminal(env.stdout),
-	})
-	if err != nil {
+	}}, nil
+}
+
+func (s *session) downloader() (*download.Downloader, error) {
+	options := s.options
+	var err error
+	if options.Directory, err = config.ExpandHome(s.cfg.Directory); err != nil {
 		return nil, err
 	}
-	return &session{client: client, downloader: downloader}, nil
+	if !s.cfg.NoHistory {
+		path, err := config.HistoryPath()
+		if err != nil {
+			return nil, err
+		}
+		if options.History, err = history.Open(path); err != nil {
+			return nil, err
+		}
+	}
+	return download.New(options)
 }
 
 func isTerminal(w io.Writer) bool {

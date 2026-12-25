@@ -50,18 +50,18 @@ func (env *environment) download(ctx context.Context, args []string) error {
 }
 
 // fetch downloads whatever one link names.
-func (s *session) fetch(ctx context.Context, l link.Link) (download.Result, error) {
+func fetch(ctx context.Context, d *download.Downloader, l link.Link) (download.Result, error) {
 	switch l.Kind {
 	case link.Album:
-		return s.downloader.AlbumByID(ctx, l.ID)
+		return d.AlbumByID(ctx, l.ID)
 	case link.Track:
-		return s.downloader.TrackByID(ctx, l.ID)
+		return d.TrackByID(ctx, l.ID)
 	case link.Playlist:
-		return s.downloader.PlaylistByID(ctx, l.ID)
+		return d.PlaylistByID(ctx, l.ID)
 	case link.Artist:
-		return s.downloader.ArtistByID(ctx, l.ID)
+		return d.ArtistByID(ctx, l.ID)
 	case link.Label:
-		return s.downloader.LabelByID(ctx, l.ID)
+		return d.LabelByID(ctx, l.ID)
 	}
 	return download.Result{}, fmt.Errorf("unsupported link %+v", l)
 }
@@ -342,6 +342,10 @@ func (s *session) find(ctx context.Context, w io.Writer, kind, query string, lim
 }
 
 func (s *session) fetchAll(ctx context.Context, w io.Writer, links []link.Link) error {
+	downloader, err := s.downloader()
+	if err != nil {
+		return err
+	}
 	var total download.Result
 	var failures []error
 	for i, l := range links {
@@ -349,7 +353,7 @@ func (s *session) fetchAll(ctx context.Context, w io.Writer, links []link.Link) 
 			failures = append(failures, fmt.Errorf("%d of %d links not started: %w", len(links)-i, len(links), err))
 			break
 		}
-		result, err := s.fetch(ctx, l)
+		result, err := fetch(ctx, downloader, l)
 		total.Add(result)
 		if err != nil {
 			failures = append(failures, fmt.Errorf("%s %s: %w", l.Kind, l.ID, err))

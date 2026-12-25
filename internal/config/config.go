@@ -59,7 +59,10 @@ func Path() (string, error) {
 		return p, nil
 	}
 	dir, err := Dir()
-	return filepath.Join(dir, "config.json"), err
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(dir, "config.json"), nil
 }
 
 // Dir is the directory the settings and the download history live in. Without a home it is

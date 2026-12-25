@@ -46,6 +46,9 @@ func (env *environment) login(ctx context.Context, args []string) error {
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
+	if env.configErr != nil {
+		return env.configErr
+	}
 	cfg, err := config.LoadFile(env.configPath)
 	if err != nil {
 		return err
@@ -178,6 +181,15 @@ func (env *environment) configure(args []string) error {
 		fmt.Fprint(env.stdout, help)
 		return nil
 	}
+	switch args[0] {
+	case "show", "path", "set", "reset":
+	default:
+		fmt.Fprint(env.stderr, help)
+		return fmt.Errorf("unknown config command %q", args[0])
+	}
+	if env.configErr != nil {
+		return env.configErr
+	}
 	if args[0] == "path" {
 		fmt.Fprintln(env.stdout, env.configPath)
 		return nil
@@ -223,7 +235,7 @@ func (env *environment) configure(args []string) error {
 		}
 		fmt.Fprintf(env.stdout, "%s set\n", strings.ToLower(args[1]))
 		return nil
-	case "reset":
+	default: // reset
 		fresh := config.Default()
 		fresh.AuthToken = cfg.AuthToken
 		if err := config.Save(env.configPath, fresh); err != nil {
@@ -236,8 +248,6 @@ func (env *environment) configure(args []string) error {
 		fmt.Fprintf(env.stdout, "defaults written to %s%s\n", env.configPath, kept)
 		return nil
 	}
-	fmt.Fprint(env.stderr, help)
-	return fmt.Errorf("unknown config command %q", args[0])
 }
 
 // history is "qoget history": what has been downloaded, or forget it all.

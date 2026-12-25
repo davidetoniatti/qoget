@@ -238,9 +238,9 @@ func TestDirectoryMayStartAtHome(t *testing.T) {
 }
 
 // Without a home directory the token, the history and the music would land wherever qoget was
-// started; it stops instead, unless told where they go.
+// started; it stops instead, unless told where they go or needing none of them.
 func TestNothingFallsBackToTheCurrentDirectory(t *testing.T) {
-	stubQobuz(t, `{"id":1,"title":"Some Track","tracks":{"items":[]}}`)
+	stubQobuz(t, `{"id":1,"title":"Some Track","tracks":{"items":[]},"albums":{"items":[{"id":"a1","title":"Some Album"}]}}`)
 	elsewhere := t.TempDir()
 	for _, tc := range []struct {
 		settings, configHome string
@@ -249,11 +249,24 @@ func TestNothingFallsBackToTheCurrentDirectory(t *testing.T) {
 	}{
 		{"", "", []string{"help"}, false},
 		{"", "", []string{"version"}, false},
+		{"", "", []string{"nonsense"}, false},
+		{"", "", []string{"dl", "-h"}, false},
+		{"", "", []string{"login", "-h"}, false},
+		{"", "", []string{"config"}, false},
+		{"", "", []string{"config", "-h"}, false},
+		{"", "", []string{"config", "nonsense"}, false},
 		{"", "", []string{"login", "-token", "tok"}, true},
+		{"", "", []string{"config", "path"}, true},
+		{"", "", []string{"config", "show"}, true},
+		{"", "", []string{"config", "reset"}, true},
+		{"", "", []string{"dl", "-d", elsewhere, "-no-db", "track:1"}, true},
 		{"", "", []string{"config", "set", "limit", "5"}, true},
 		{"", "", []string{"history"}, true},
 		{"config.json", "", []string{"config", "set", "limit", "5"}, false},
 		{"config.json", "", []string{"history"}, true},
+		{"config.json", "", []string{"info", "track:1"}, false},
+		{"config.json", "", []string{"search", "song"}, false},
+		{"config.json", "", []string{"lucky", "song"}, true},
 		{"config.json", "", []string{"dl", "-d", elsewhere, "track:1"}, true},
 		{"config.json", "", []string{"dl", "-d", elsewhere, "-no-db", "track:1"}, false},
 		{"", "xdg", []string{"config", "set", "limit", "5"}, false},
@@ -276,7 +289,7 @@ func TestNothingFallsBackToTheCurrentDirectory(t *testing.T) {
 		here := t.TempDir()
 		t.Chdir(here)
 
-		err := run(tc.args, strings.NewReader(""), io.Discard, io.Discard)
+		err := run(tc.args, strings.NewReader("q\n"), io.Discard, io.Discard)
 		if refused := err != nil && strings.Contains(err.Error(), "no home directory"); refused != tc.refused {
 			t.Errorf("%q with settings %q, config home %q: err = %v, want it refused: %v", tc.args, tc.settings, tc.configHome, err, tc.refused)
 		}
