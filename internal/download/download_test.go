@@ -703,6 +703,7 @@ func TestAFileWithoutIdentifiersIsLeftAlone(t *testing.T) {
 
 func TestACollisionInsideAnAlbumIsListedOnce(t *testing.T) {
 	album := firstAlbum()
+	album.Tracks[0].Title = "#41" // a line starting with # would be a comment
 	album.Tracks[1].Title = album.Tracks[0].Title
 	h := start(t, qobuztest.New(album), qobuz.Options{})
 	d := h.downloader(t, func(o *download.Options) { o.TrackFormat = "{tracktitle}"; o.AlbumM3U = true })
@@ -715,7 +716,7 @@ func TestACollisionInsideAnAlbumIsListedOnce(t *testing.T) {
 		t.Errorf("result = %+v, want 1 downloaded and 1 failed", result)
 	}
 	m3u, err := os.ReadFile(filepath.Join(result.Dir, filepath.Base(result.Dir)+".m3u"))
-	if err != nil || string(m3u) != "#EXTM3U\nOpening Track.flac\n" {
+	if err != nil || string(m3u) != "#EXTM3U\n./#41.flac\n" {
 		t.Errorf("m3u = %q, %v; want the one file listed once", m3u, err)
 	}
 }

@@ -576,6 +576,9 @@ func writeM3U(path string, names []string) error {
 	var b strings.Builder
 	b.WriteString("#EXTM3U\n")
 	for _, name := range names {
+		if strings.HasPrefix(name, "#") {
+			b.WriteString("./") // the line would be a comment
+		}
 		b.WriteString(filepath.ToSlash(name))
 		b.WriteByte('\n')
 	}
