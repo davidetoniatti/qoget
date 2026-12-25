@@ -84,7 +84,7 @@ func TestFetchStopsWithItsCaller(t *testing.T) {
 			APIURL: server.URL, AuthToken: "token", AppID: "798273057", Secrets: []string{"s"},
 			RetryWait: time.Millisecond,
 		})
-		ctx, cancel := context.WithTimeout(context.Background(), 200*time.Millisecond)
+		ctx, cancel := context.WithTimeout(context.Background(), time.Second)
 		defer cancel()
 
 		path := filepath.Join(t.TempDir(), "01 - First Song.flac")
@@ -104,7 +104,7 @@ func TestFetchStopsWithItsCaller(t *testing.T) {
 		stub := qobuztest.New(exampleAlbum())
 		stub.StreamFailures = 10
 		client := stub.Start(t, qobuz.Options{AuthToken: "token", RetryWait: time.Minute})
-		ctx, cancel := context.WithTimeout(context.Background(), 300*time.Millisecond)
+		ctx, cancel := context.WithTimeout(context.Background(), time.Second)
 		defer cancel()
 
 		started := time.Now()

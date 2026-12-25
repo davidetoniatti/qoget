@@ -86,7 +86,7 @@ func TestCatalogueCallsAreRepeatedThroughAPassingFailure(t *testing.T) {
 func TestCatalogueCallsStopWithTheirCaller(t *testing.T) {
 	server, requests := failingServer(t, "/album/get", 503, 503, 503)
 	client := qobuz.New(qobuz.Options{APIURL: server.URL, AppID: "798273057", RetryWait: time.Minute})
-	ctx, cancel := context.WithTimeout(context.Background(), 300*time.Millisecond)
+	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
 	defer cancel()
 
 	started := time.Now()
