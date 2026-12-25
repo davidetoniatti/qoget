@@ -81,7 +81,9 @@ func resolveTargets(targets []string) ([]link.Link, error) {
 			_, parseErr := link.Parse(target)
 			return nil, fmt.Errorf("%q: %w; not a readable file either: %w", target, parseErr, readErr)
 		}
-		for n, line := range strings.Split(string(data), "\n") {
+		// Windows editors may open a UTF-8 file with a byte order mark.
+		text := strings.TrimPrefix(string(data), "\ufeff")
+		for n, line := range strings.Split(text, "\n") {
 			line = strings.TrimSpace(line)
 			if line == "" || strings.HasPrefix(line, "#") {
 				continue

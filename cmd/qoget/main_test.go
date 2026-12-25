@@ -64,7 +64,7 @@ func TestSelection(t *testing.T) {
 
 func TestResolveTargetsReadsFilesAndURLs(t *testing.T) {
 	list := filepath.Join(t.TempDir(), "urls.txt")
-	if err := os.WriteFile(list, []byte("# comment\nhttps://open.qobuz.com/album/a1\n\ntrack:200000001\n"), 0o644); err != nil {
+	if err := os.WriteFile(list, []byte("\ufeff# comment\nhttps://open.qobuz.com/album/a1\n\ntrack:200000001\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	links, err := resolveTargets([]string{"https://www.qobuz.com/it-it/interpreter/some-artist/123456", list})
