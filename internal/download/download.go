@@ -141,7 +141,7 @@ func (d *Downloader) Album(ctx context.Context, album *qobuz.Album) (Result, err
 	d.printf("%s - %s (%s) → %s\n", album.Artist, album.FullTitle(), format, dir)
 
 	if err := os.MkdirAll(dir, 0o755); err != nil {
-		return Result{}, fmt.Errorf("download: %w", err)
+		return Result{Failed: len(album.Tracks)}, fmt.Errorf("download: %w", err)
 	}
 	cover := d.cover(ctx, album, dir, !d.opts.NoCover)
 
@@ -326,13 +326,15 @@ func (d *Downloader) albums(ctx context.Context, albums []qobuz.Album, artist st
 			d.printf("skipping %s: not streamable\n", summary.FullTitle())
 			continue
 		}
+		tracks := max(summary.TrackCount, 1)
 		if d.opts.History.Has("album", summary.ID) {
 			d.printf("skipping %s: already downloaded (see history)\n", summary.FullTitle())
-			result.Skipped++
+			result.Skipped += tracks
 			continue
 		}
 		full, err := d.opts.Client.Album(ctx, summary.ID)
 		if err != nil {
+			result.Failed += tracks
 			failures = append(failures, fmt.Errorf("%s: %w", summary.FullTitle(), err))
 			continue
 		}

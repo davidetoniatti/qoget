@@ -484,6 +484,38 @@ func TestArtistDiscographyCanBeAlbumsOnly(t *testing.T) {
 	}
 }
 
+// A discography is counted in tracks, whatever kept an album from being downloaded.
+func TestADiscographyCountsTheTracksOfAlbumsItDoesNotDownload(t *testing.T) {
+	done, unwritable, empty := firstAlbum(), firstAlbum(), firstAlbum()
+	done.ID, unwritable.ID, unwritable.Title = "done", "unwritable", "Unwritable"
+	empty.ID, empty.Tracks = "empty", nil
+	unreadable := firstAlbum()
+	unreadable.ID, unreadable.OmitListing = "unreadable", true
+	stub := qobuztest.New(done, unwritable, unreadable, empty)
+	stub.ArtistAlbums = []string{"done", "unwritable", "unreadable", "empty"}
+	h := start(t, stub, qobuz.Options{})
+	if err := os.WriteFile(filepath.Join(h.dir, "Unwritable"), nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	store, err := history.Open(filepath.Join(t.TempDir(), "h.txt"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := store.Add("album", "done"); err != nil {
+		t.Fatal(err)
+	}
+	d := h.downloader(t, func(o *download.Options) { o.History = store; o.FolderFormat = "{album}" })
+
+	result, err := d.ArtistByID(context.Background(), "50505")
+	if err == nil {
+		t.Error("three albums failed without an error")
+	}
+	// One at least for the album that claims no tracks.
+	if result.Skipped != 2 || result.Failed != 2+2+1 || result.Downloaded != 0 {
+		t.Errorf("result = %+v, want 2 tracks skipped and 5 failed", result)
+	}
+}
+
 func TestIsAlbum(t *testing.T) {
 	for _, tc := range []struct {
 		album qobuz.Album
