@@ -63,7 +63,7 @@ func Parse(raw string) (Link, error) {
 
 	parts := strings.Split(strings.Trim(u.Path, "/"), "/")
 	// The store puts a locale first (it-it, us-en); the player and open.qobuz.com do not.
-	if len(parts) > 0 && isLocale(parts[0]) {
+	if isLocale(parts[0]) {
 		parts = parts[1:]
 	}
 	if len(parts) < 2 {

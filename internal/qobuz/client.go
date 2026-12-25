@@ -54,9 +54,6 @@ const (
 	defaultRetryWait = 2 * time.Second
 )
 
-// ErrNoAuthToken means an account token was needed and none was configured.
-var ErrNoAuthToken = errors.New("qobuz: an account token is required to resolve a stream URL")
-
 // ErrUnavailable means Qobuz has no full-length file for the track: an account that may
 // not stream it, or a catalogue entry that only offers a preview.
 var ErrUnavailable = errors.New("qobuz: no full-length stream available")
@@ -249,9 +246,6 @@ func (t *Track) FullTitle() string {
 
 // SearchAlbums returns albums matching a free-text query.
 func (c *Client) SearchAlbums(ctx context.Context, query string, limit int) ([]Album, error) {
-	if strings.TrimSpace(query) == "" {
-		return nil, errors.New("qobuz: empty search query")
-	}
 	if limit <= 0 {
 		limit = 10
 	}
@@ -282,10 +276,6 @@ func (c *Client) SearchAlbums(ctx context.Context, query string, limit int) ([]A
 
 // Album returns one album with its whole track listing.
 func (c *Client) Album(ctx context.Context, id string) (*Album, error) {
-	if strings.TrimSpace(id) == "" {
-		return nil, errors.New("qobuz: empty album id")
-	}
-
 	var item albumJSON
 	if err := c.get(ctx, "album/get", url.Values{
 		"album_id": {id},
@@ -333,12 +323,6 @@ func (c *Client) FileURL(ctx context.Context, trackID string, preferred Format) 
 	if strings.TrimSpace(trackID) == "" {
 		return nil, errors.New("qobuz: empty track id")
 	}
-	if !preferred.Valid() {
-		return nil, fmt.Errorf("qobuz: invalid format %s", preferred)
-	}
-	if c.authToken == "" {
-		return nil, ErrNoAuthToken
-	}
 	if err := c.ensureBundle(ctx); err != nil {
 		return nil, err
 	}
@@ -365,13 +349,12 @@ func (c *Client) FileURL(ctx context.Context, trackID string, preferred Format) 
 				// would lower the quality over a passing failure.
 				return nil, fmt.Errorf("qobuz: no stream URL for track %s: %w", trackID, err)
 			}
+			lastErr = err
 			if errors.Is(err, ErrUnavailable) || errors.Is(err, ErrLowerQuality) {
 				// The signature was accepted and the answer was no; another secret will
 				// get the same answer.
-				lastErr = err
 				break
 			}
-			lastErr = err
 		}
 	}
 	return nil, fmt.Errorf("qobuz: no stream URL for track %s: %w", trackID, lastErr)
@@ -485,9 +468,7 @@ const (
 // ParseCoverSize accepts the names above; an empty string means CoverMax.
 func ParseCoverSize(s string) (CoverSize, error) {
 	switch CoverSize(strings.ToLower(strings.TrimSpace(s))) {
-	case "":
-		return CoverMax, nil
-	case CoverMax:
+	case "", CoverMax:
 		return CoverMax, nil
 	case CoverOriginal, "original":
 		return CoverOriginal, nil
@@ -504,12 +485,6 @@ func ParseCoverSize(s string) (CoverSize, error) {
 // asked for is tried first, falling back to the published URL, so relying on the
 // undocumented convention never leaves us worse off than not knowing about it.
 func (c *Client) SaveImage(ctx context.Context, url string, size CoverSize, path string) error {
-	if strings.TrimSpace(url) == "" {
-		return errors.New("qobuz: no cover art to save")
-	}
-	if size == "" {
-		size = CoverMax
-	}
 	if size != CoverLarge {
 		if larger := strings.Replace(url, "_600.jpg", "_"+string(size)+".jpg", 1); larger != url {
 			if _, err := c.fetch(ctx, larger, path, nil); err == nil {

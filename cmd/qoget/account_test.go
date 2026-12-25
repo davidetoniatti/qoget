@@ -6,6 +6,8 @@ import (
 	"os"
 	"strings"
 	"testing"
+
+	"github.com/davidetoniatti/qoget/internal/config"
 )
 
 // The environment overrides the settings for one run; what the file says must survive it.
@@ -63,5 +65,27 @@ func TestSavingLeavesTheEnvironmentOut(t *testing.T) {
 				t.Errorf("config show hides what the environment sets:\n%s", out)
 			}
 		})
+	}
+}
+
+// Without a token Qobuz refuses everything, so the user is told to sign in before it is asked.
+func TestCommandsNeedAToken(t *testing.T) {
+	requests := stubQobuz(t, `{}`)
+	for name, command := range map[string]func(*environment, context.Context, []string) error{
+		"dl":     (*environment).download,
+		"search": (*environment).search,
+		"lucky":  (*environment).lucky,
+		"info":   (*environment).info,
+	} {
+		env, _ := testEnvironment(t, strings.NewReader(""))
+		if err := config.Save(env.configPath, config.Default()); err != nil {
+			t.Fatal(err)
+		}
+		if err := command(env, context.Background(), []string{"track:1"}); err == nil || !strings.Contains(err.Error(), "qoget login") {
+			t.Errorf("%s: err = %v, want to be told to sign in", name, err)
+		}
+	}
+	if len(*requests) != 0 {
+		t.Errorf("%d requests without a token, want none", len(*requests))
 	}
 }

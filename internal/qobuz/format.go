@@ -2,6 +2,7 @@ package qobuz
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 )
 
@@ -44,11 +45,6 @@ func ParseFormat(quality string) (Format, error) {
 	return 0, fmt.Errorf("qobuz: unknown quality %q", quality)
 }
 
-func (f Format) Valid() bool {
-	_, known := formatNames[f]
-	return known
-}
-
 func (f Format) String() string {
 	if name, known := formatNames[f]; known {
 		return name
@@ -70,16 +66,11 @@ func (f Format) Extension() string {
 // Only formats sharing f's container are offered. Dropping from FLAC to MP3 would change
 // the extension, and the file has already been named by then.
 func (f Format) fallbacks() []Format {
-	if f == FormatMP3 {
-		return []Format{FormatMP3}
-	}
 	lossless := []Format{FormatHiRes, FormatFLAC96, FormatFLAC}
-	for i, candidate := range lossless {
-		if candidate == f {
-			return lossless[i:]
-		}
+	if i := slices.Index(lossless, f); i >= 0 {
+		return lossless[i:]
 	}
-	return []Format{FormatFLAC}
+	return []Format{f}
 }
 
 // Clamp lowers a preferred format to what the album actually offers.
@@ -88,7 +79,7 @@ func (f Format) fallbacks() []Format {
 // refuses hi-res outright to an account that may not stream it. Deciding it here keeps the
 // folder named for the quality equal to what the files in it carry.
 func Clamp(preferred Format, album *Album) Format {
-	if preferred == FormatMP3 || album == nil {
+	if preferred == FormatMP3 {
 		return preferred
 	}
 	if !album.HiResStreamable || album.MaxBitDepth < 24 {

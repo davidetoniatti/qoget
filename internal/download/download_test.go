@@ -52,12 +52,7 @@ type harness struct {
 
 func start(t *testing.T, stub *qobuztest.Stub, opts qobuz.Options) *harness {
 	t.Helper()
-	if opts.AuthToken == "" {
-		opts.AuthToken = "token"
-	}
-	if opts.RetryWait == 0 {
-		opts.RetryWait = time.Millisecond
-	}
+	opts.AuthToken, opts.RetryWait = "token", time.Millisecond
 	return &harness{stub: stub, client: stub.Start(t, opts), dir: t.TempDir()}
 }
 
@@ -259,7 +254,7 @@ func TestOneFailingTrackDoesNotAbandonTheAlbum(t *testing.T) {
 	d := h.downloader(t, func(o *download.Options) { o.History = store })
 
 	result, err := d.AlbumByID(context.Background(), "abc123def456g")
-	if err == nil || !errors.Is(err, qobuz.ErrUnavailable) {
+	if !errors.Is(err, qobuz.ErrUnavailable) {
 		t.Fatalf("error = %v, want ErrUnavailable for the missing track", err)
 	}
 	if result.Downloaded != 1 || result.Failed != 1 {

@@ -226,25 +226,6 @@ func TestFileURLRefusesWhatItCannotUse(t *testing.T) {
 	}
 }
 
-// Searching needs no account; a stream URL does. Failing before the request is what makes
-// the difference visible in the logs.
-func TestFileURLWithoutAnAccountToken(t *testing.T) {
-	stub := qobuztest.New(exampleAlbum())
-	client := stub.Start(t, qobuz.Options{})
-
-	_, err := client.FileURL(context.Background(), "10000001", qobuz.FormatHiRes)
-	if !errors.Is(err, qobuz.ErrNoAuthToken) {
-		t.Fatalf("FileURL error = %v, want ErrNoAuthToken", err)
-	}
-	if got := stub.Count("/api.json/0.2/track/getFileUrl"); got != 0 {
-		t.Errorf("getFileUrl called %d times without a token", got)
-	}
-
-	if _, err := client.SearchAlbums(context.Background(), "Example Artist Example Album", 5); err != nil {
-		t.Errorf("searching should work without a token: %v", err)
-	}
-}
-
 // A file appears under the name the manifest gave it when it is whole, and not before.
 func TestDownloadLeavesNothingHalfWritten(t *testing.T) {
 	audio := []byte("fLaC" + strings.Repeat("audio", 200))
@@ -531,9 +512,7 @@ func (s *scriptedStream) Read(p []byte) (int, error) {
 	}
 	r := s.reads[s.index]
 	s.index++
-	if r.wait > 0 {
-		time.Sleep(r.wait)
-	}
+	time.Sleep(r.wait)
 	copy(p, r.data)
 	return len(r.data), r.err
 }

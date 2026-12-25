@@ -39,9 +39,6 @@ func TestFormatContainer(t *testing.T) {
 			t.Errorf("%s should have the flac extension", format)
 		}
 	}
-	if Format(99).Valid() {
-		t.Error("an unknown format id must not be valid: the manifest needs an extension")
-	}
 }
 
 // A fallback may lower the quality but never change the container: the manifest naming the

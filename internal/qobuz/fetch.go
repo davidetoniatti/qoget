@@ -38,8 +38,5 @@ func (c *Client) Fetch(ctx context.Context, trackID string, format Format, path 
 			return nil, err
 		}
 	}
-	if attempts == 1 {
-		return nil, fmt.Errorf("gave up after 1 attempt: %w", err)
-	}
 	return nil, fmt.Errorf("gave up after %d attempts: %w", attempts, err)
 }

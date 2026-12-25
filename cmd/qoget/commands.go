@@ -421,9 +421,6 @@ func yesNo(b bool) string {
 }
 
 func cut(s string, n int) string {
-	if len(s) <= n {
-		return s
-	}
 	runes := []rune(s)
 	if len(runes) <= n {
 		return s

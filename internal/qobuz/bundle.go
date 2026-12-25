@@ -17,7 +17,7 @@ var (
 	bundlePattern     = regexp.MustCompile(`(?i)<script src="(/resources/[^"]+bundle\.js)"></script>`)
 	appIDPattern      = regexp.MustCompile(`production:\{api:\{appId:"(\d{9})",appSecret:"\w{32}"`)
 	seedPattern       = regexp.MustCompile(`(?i)[a-z]\.initialSeed\("([\w=]+)",window\.utimezone\.([a-z]+)\)`)
-	infoExtrasPattern = `(?i)name:"\w+/(%s)",info:"([\w=]+)",extras:"([\w=]+)"`
+	infoExtrasPattern = regexp.MustCompile(`(?i)name:"\w+/([a-z]+)",info:"([\w=]+)",extras:"([\w=]+)"`)
 )
 
 // secretTailLength is how much of each assembled secret is padding the player appends.
@@ -94,16 +94,7 @@ func extractSecrets(js string) ([]string, error) {
 		sets[0], sets[1] = sets[1], sets[0]
 	}
 
-	quoted := make([]string, 0, len(sets))
-	for _, set := range sets {
-		quoted = append(quoted, regexp.QuoteMeta(set.timezone))
-	}
-	pattern, err := regexp.Compile(fmt.Sprintf(infoExtrasPattern, strings.Join(quoted, "|")))
-	if err != nil {
-		return nil, fmt.Errorf("qobuz: build secret pattern: %w", err)
-	}
-
-	for _, m := range pattern.FindAllStringSubmatch(js, -1) {
+	for _, m := range infoExtrasPattern.FindAllStringSubmatch(js, -1) {
 		// The swap above invalidated the positions in known, so match on the timezone.
 		timezone := strings.ToLower(m[1])
 		for i := range sets {
@@ -120,7 +111,7 @@ func extractSecrets(js string) ([]string, error) {
 		if len(assembled) <= secretTailLength {
 			continue
 		}
-		decoded, err := decodeBase64(assembled[:len(assembled)-secretTailLength])
+		decoded, err := base64.RawStdEncoding.DecodeString(strings.TrimRight(assembled[:len(assembled)-secretTailLength], "="))
 		if err != nil {
 			// One unusable timezone is normal; another one usually signs.
 			continue
@@ -131,15 +122,6 @@ func extractSecrets(js string) ([]string, error) {
 		return nil, fmt.Errorf("qobuz: no usable secret in player bundle")
 	}
 	return secrets, nil
-}
-
-// decodeBase64 decodes a fragment the player left unpadded.
-func decodeBase64(s string) ([]byte, error) {
-	s = strings.TrimSpace(s)
-	if remainder := len(s) % 4; remainder > 0 {
-		s += strings.Repeat("=", 4-remainder)
-	}
-	return base64.StdEncoding.DecodeString(s)
 }
 
 func getText(ctx context.Context, client *http.Client, url string) (string, error) {

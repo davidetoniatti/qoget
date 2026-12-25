@@ -80,12 +80,6 @@ var errNameTaken = errors.New("another track was already given this name: " +
 
 // New checks the options and builds a Downloader.
 func New(opts Options) (*Downloader, error) {
-	if opts.Client == nil {
-		return nil, errors.New("download: no client")
-	}
-	if !opts.Quality.Valid() {
-		return nil, fmt.Errorf("download: invalid quality %s", opts.Quality)
-	}
 	if opts.Directory == "" {
 		return nil, errors.New("download: no directory")
 	}
@@ -97,9 +91,6 @@ func New(opts Options) (*Downloader, error) {
 	}
 	if opts.CoverSize == "" {
 		opts.CoverSize = qobuz.CoverMax
-	}
-	if opts.Out == nil {
-		opts.Out = io.Discard
 	}
 	return &Downloader{opts: opts, given: map[string]string{}}, nil
 }
@@ -196,14 +187,6 @@ func (d *Downloader) TrackByID(ctx context.Context, id string) (Result, error) {
 	if err != nil {
 		return Result{}, err
 	}
-	return d.Track(ctx, track)
-}
-
-// Track downloads one track into the folder its album would have, with the album's cover.
-func (d *Downloader) Track(ctx context.Context, track *qobuz.Track) (Result, error) {
-	if track.Album == nil {
-		return Result{}, fmt.Errorf("download: track %s carries no album", track.ID)
-	}
 	if d.opts.History.Has("track", track.ID) {
 		d.printf("skipping %s: already downloaded (see history)\n", track.FullTitle())
 		return Result{Skipped: 1}, nil
@@ -284,8 +267,6 @@ func (d *Downloader) Playlist(ctx context.Context, playlist *qobuz.Playlist) (Re
 			"tracknumber":   naming.Number(i+1, len(playlist.Tracks)),
 		}
 		rel := d.trackPath(album, track, format, album.TrackCount, extra)
-		// Flat: a playlist is one folder, whatever discs its tracks came from.
-		rel = filepath.Base(rel)
 
 		// Never kept: the folder holds tracks from many albums and has no cover of its own.
 		cover := d.cover(ctx, album, dir, false)
@@ -403,9 +384,6 @@ func (d *Downloader) fetchTrack(ctx context.Context, track *qobuz.Track, format 
 		d.printf("  %s %s: already on disk\n", label, name)
 		return Result{Skipped: 1}, nil
 	}
-	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-		return Result{Failed: 1}, err
-	}
 
 	progress := d.progress(label, name)
 	file, err := d.opts.Client.Fetch(ctx, track.ID, format, path, progress.report)
@@ -414,9 +392,7 @@ func (d *Downloader) fetchTrack(ctx context.Context, track *qobuz.Track, format 
 		return Result{Failed: 1}, err
 	}
 
-	if d.opts.EmbedArt {
-		tags.Cover = cover
-	}
+	tags.Cover = cover
 	if err := tag.Write(path, tags); err != nil {
 		progress.done("failed: not tagged: " + err.Error())
 		// Left in place, it would pass for a finished track on the next run.
@@ -491,6 +467,8 @@ func (d *Downloader) trackPath(album *qobuz.Album, track *qobuz.Track, format qo
 		vars[k] = v
 	}
 	name := naming.Expand(d.opts.TrackFormat, vars) + "." + format.Extension()
+	// A playlist, which is what passes extra, is one flat folder whatever discs its tracks
+	// came from.
 	if album.MediaCount > 1 && len(extra) == 0 {
 		return filepath.Join("Disc "+strconv.Itoa(track.Medium), name)
 	}
@@ -522,7 +500,7 @@ func (d *Downloader) variables(album *qobuz.Album, track *qobuz.Track, format qo
 		vars["tracktitle"] = track.FullTitle()
 		vars["trackartist"] = orText(track.Performer, album.Artist)
 		vars["composer"] = track.Composer
-		vars["discnumber"] = strconv.Itoa(max(track.Medium, 1))
+		vars["discnumber"] = strconv.Itoa(track.Medium)
 	}
 	return vars
 }
@@ -531,9 +509,6 @@ func (d *Downloader) variables(album *qobuz.Album, track *qobuz.Track, format qo
 // to what the format allows.
 func delivered(album *qobuz.Album, format qobuz.Format) (int, float64) {
 	depth, sampleRate := album.MaxBitDepth, album.MaxSampleRate
-	if depth == 0 {
-		depth = 16
-	}
 	if sampleRate == 0 {
 		sampleRate = 44.1
 	}
@@ -567,7 +542,7 @@ func tagsFor(album *qobuz.Album, track *qobuz.Track, total int) *tag.Tags {
 		UPC:         album.UPC,
 		TrackNumber: track.Position,
 		TrackTotal:  total,
-		DiscNumber:  max(track.Medium, 1),
+		DiscNumber:  track.Medium,
 		DiscTotal:   max(album.MediaCount, 1),
 	}
 }

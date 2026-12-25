@@ -2,11 +2,9 @@ package qobuz
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"net/url"
 	"strconv"
-	"strings"
 )
 
 // User is the account a token belongs to, as user/get describes it.
@@ -27,9 +25,6 @@ type User struct {
 // User returns the account the token belongs to. It is how a token is checked: Qobuz answers
 // 401 to a token it does not accept, and the account's plan says whether hi-res will stream.
 func (c *Client) User(ctx context.Context) (*User, error) {
-	if c.authToken == "" {
-		return nil, ErrNoAuthToken
-	}
 	var response struct {
 		ID           flexString `json:"id"`
 		Email        string     `json:"email"`
@@ -65,9 +60,6 @@ func (c *Client) User(ctx context.Context) (*User, error) {
 
 // Track returns one track with the album it belongs to.
 func (c *Client) Track(ctx context.Context, id string) (*Track, error) {
-	if strings.TrimSpace(id) == "" {
-		return nil, errors.New("qobuz: empty track id")
-	}
 	var item trackJSON
 	if err := c.get(ctx, "track/get", url.Values{"track_id": {id}}, &item); err != nil {
 		return nil, err
@@ -84,9 +76,6 @@ func (c *Client) Track(ctx context.Context, id string) (*Track, error) {
 
 // SearchTracks returns tracks matching a free-text query, each with its album.
 func (c *Client) SearchTracks(ctx context.Context, query string, limit int) ([]Track, error) {
-	if strings.TrimSpace(query) == "" {
-		return nil, errors.New("qobuz: empty search query")
-	}
 	if limit <= 0 {
 		limit = 10
 	}
@@ -122,9 +111,6 @@ type Artist struct {
 
 // Artist returns an artist and their whole discography, paging through it.
 func (c *Client) Artist(ctx context.Context, id string) (*Artist, error) {
-	if strings.TrimSpace(id) == "" {
-		return nil, errors.New("qobuz: empty artist id")
-	}
 	artist := &Artist{ID: id}
 	for offset := 0; ; offset += pageLimit {
 		var response struct {
@@ -160,9 +146,6 @@ func (c *Client) Artist(ctx context.Context, id string) (*Artist, error) {
 
 // SearchArtists returns artists matching a free-text query, without their albums.
 func (c *Client) SearchArtists(ctx context.Context, query string, limit int) ([]Artist, error) {
-	if strings.TrimSpace(query) == "" {
-		return nil, errors.New("qobuz: empty search query")
-	}
 	if limit <= 0 {
 		limit = 10
 	}
@@ -198,9 +181,6 @@ type Label struct {
 
 // Label returns a label and its whole catalogue, paging through it.
 func (c *Client) Label(ctx context.Context, id string) (*Label, error) {
-	if strings.TrimSpace(id) == "" {
-		return nil, errors.New("qobuz: empty label id")
-	}
 	label := &Label{}
 	for offset := 0; ; offset += pageLimit {
 		var response struct {
@@ -244,9 +224,6 @@ type Playlist struct {
 
 // Playlist returns a playlist and all of its tracks, paging through them.
 func (c *Client) Playlist(ctx context.Context, id string) (*Playlist, error) {
-	if strings.TrimSpace(id) == "" {
-		return nil, errors.New("qobuz: empty playlist id")
-	}
 	playlist := &Playlist{ID: id}
 	for offset := 0; ; offset += pageLimit {
 		var response struct {
@@ -284,9 +261,6 @@ func (c *Client) Playlist(ctx context.Context, id string) (*Playlist, error) {
 
 // SearchPlaylists returns playlists matching a free-text query, without their tracks.
 func (c *Client) SearchPlaylists(ctx context.Context, query string, limit int) ([]Playlist, error) {
-	if strings.TrimSpace(query) == "" {
-		return nil, errors.New("qobuz: empty search query")
-	}
 	if limit <= 0 {
 		limit = 10
 	}
