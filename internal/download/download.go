@@ -473,7 +473,7 @@ func (d *Downloader) folderName(album *qobuz.Album, format qobuz.Format) string 
 	if format == qobuz.FormatMP3 && template == naming.DefaultFolder {
 		template = DefaultFolderMP3
 	}
-	return naming.Expand(template, d.variables(album, nil, format, 0))
+	return naming.Expand(template, d.variables(album, nil, format, album.TrackCount))
 }
 
 // trackPath is the file's path inside the album folder: a "Disc N" folder on a multi-disc

@@ -506,13 +506,13 @@ func TestIsAlbum(t *testing.T) {
 func TestCustomTemplates(t *testing.T) {
 	h := start(t, qobuztest.New(firstAlbum()), qobuz.Options{})
 	d := h.downloader(t, func(o *download.Options) {
-		o.FolderFormat = "{year} {album} [{quality}]"
+		o.FolderFormat = "{year} {album} [{quality}] {tracktotal} tracks"
 		o.TrackFormat = "{discnumber}-{tracknumber} {trackartist} - {tracktitle}"
 	})
 	if _, err := d.AlbumByID(context.Background(), "abc123def456g"); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := os.Stat(filepath.Join(h.dir, "2023 First Album [flac-24-96]", "1-01 Some Band - Opening Track.flac")); err != nil {
+	if _, err := os.Stat(filepath.Join(h.dir, "2023 First Album [flac-24-96] 2 tracks", "1-01 Some Band - Opening Track.flac")); err != nil {
 		t.Error(err)
 	}
 }
