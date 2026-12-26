@@ -30,7 +30,8 @@ type Tags struct {
 	DiscNumber  int
 	DiscTotal   int
 
-	// Cover is the front cover to embed, JPEG or PNG; nil embeds nothing.
+	// Cover is the front cover to embed, JPEG or PNG; nil embeds nothing. A FLAC goes without
+	// one it cannot hold, and that is not an error.
 	Cover []byte
 }
 
@@ -52,14 +53,6 @@ func Write(path string, t *Tags) error {
 	return nil
 }
 
-// Year is the leading year of an ISO 8601 date, or the empty string.
-func (t *Tags) Year() string {
-	if len(t.Date) >= 4 {
-		return t.Date[:4]
-	}
-	return ""
-}
-
 func (t *Tags) coverMIME() string {
 	if strings.HasPrefix(string(t.Cover), "\x89PNG") {
 		return "image/png"
@@ -78,7 +71,7 @@ func itoa(n int) string {
 // position renders a track or disc position for ID3, which combines number and total.
 func position(number, total int) string {
 	switch {
-	case number == 0 && total == 0:
+	case number == 0:
 		return ""
 	case total == 0:
 		return strconv.Itoa(number)

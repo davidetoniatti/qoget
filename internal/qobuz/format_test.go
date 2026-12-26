@@ -1,6 +1,9 @@
 package qobuz
 
-import "testing"
+import (
+	"slices"
+	"testing"
+)
 
 func TestParseFormat(t *testing.T) {
 	for _, tc := range []struct {
@@ -31,21 +34,18 @@ func TestParseFormat(t *testing.T) {
 }
 
 func TestFormatContainer(t *testing.T) {
-	if FormatMP3.Extension() != "mp3" || FormatMP3.Bitrate() != 320 {
-		t.Error("MP3 should be an mp3 at 320 kbps")
+	if FormatMP3.Extension() != "mp3" {
+		t.Error("MP3 should have the mp3 extension")
 	}
 	for _, format := range []Format{FormatFLAC, FormatFLAC96, FormatHiRes} {
-		if format.Extension() != "flac" || format.Bitrate() != 0 {
-			t.Errorf("%s should be a lossless flac", format)
+		if format.Extension() != "flac" {
+			t.Errorf("%s should have the flac extension", format)
 		}
-	}
-	if Format(99).Valid() {
-		t.Error("an unknown format id must not be valid: the manifest needs an extension")
 	}
 }
 
-// A fallback may lower the quality but never change the container: the manifest naming the
-// file has already been written.
+// A fallback may lower the quality but never change the container: the file has already been
+// named by then.
 func TestFormatFallbacksStayInOneContainer(t *testing.T) {
 	for _, tc := range []struct {
 		format Format
@@ -57,15 +57,10 @@ func TestFormatFallbacksStayInOneContainer(t *testing.T) {
 		{FormatMP3, []Format{FormatMP3}},
 	} {
 		got := tc.format.fallbacks()
-		if len(got) != len(tc.want) {
+		if !slices.Equal(got, tc.want) {
 			t.Errorf("%s fallbacks = %v, want %v", tc.format, got, tc.want)
-			continue
 		}
 		for i := range got {
-			if got[i] != tc.want[i] {
-				t.Errorf("%s fallbacks = %v, want %v", tc.format, got, tc.want)
-				break
-			}
 			if got[i].Extension() != tc.format.Extension() {
 				t.Errorf("%s fell back to %s, another container", tc.format, got[i])
 			}

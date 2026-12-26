@@ -9,6 +9,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -53,9 +54,6 @@ func TestSearchReadsThePlayerBundleOnce(t *testing.T) {
 		}
 		if album.TrackCount != 2 || !album.Streamable || album.MaxBitDepth != 24 {
 			t.Errorf("album = %+v", album)
-		}
-		if len(album.Tracks) != 0 {
-			t.Error("a search result carries no track listing")
 		}
 	}
 
@@ -106,8 +104,8 @@ func TestAlbumReadsTheWholeListing(t *testing.T) {
 	}
 }
 
-// A listing that is missing or truncated must be refused rather than scored: the track
-// count is the strongest evidence a candidate has.
+// A listing that is missing or truncated must be refused: accepting it would download an
+// album with tracks missing.
 func TestAlbumRefusesAnIncompleteListing(t *testing.T) {
 	t.Run("no listing at all", func(t *testing.T) {
 		album := exampleAlbum()
@@ -120,13 +118,21 @@ func TestAlbumRefusesAnIncompleteListing(t *testing.T) {
 		}
 	})
 
+	// The stub answers any offset with the same tracks, which must not add up to the total.
 	t.Run("truncated listing", func(t *testing.T) {
 		album := exampleAlbum()
 		album.ClaimedTotal = 12
 		client := qobuztest.New(album).Start(t, qobuz.Options{AppID: "1", Secrets: []string{"s"}})
 
 		if _, err := client.Album(context.Background(), album.ID); err == nil ||
-			!strings.Contains(err.Error(), "truncated") {
+			!strings.Contains(err.Error(), "truncated at 2 of 12") {
+			t.Fatalf("Album error = %v", err)
+		}
+	})
+
+	t.Run("listing that ends early", func(t *testing.T) {
+		if _, err := listingServer(t, 612, 700, 500).Album(context.Background(), "1"); err == nil ||
+			!strings.Contains(err.Error(), "truncated at 612 of 700") {
 			t.Fatalf("Album error = %v", err)
 		}
 	})
@@ -177,7 +183,6 @@ func TestFileURLRefusesWhatItCannotUse(t *testing.T) {
 		name    string
 		file    func(url.Values) (int, map[string]any)
 		wantErr error
-		message string
 	}{
 		{
 			name: "a preview instead of the track",
@@ -197,14 +202,14 @@ func TestFileURLRefusesWhatItCannotUse(t *testing.T) {
 			wantErr: qobuz.ErrUnavailable,
 		},
 		{
-			name: "another container than the manifest names",
+			name: "another container than the requested one",
 			file: func(query url.Values) (int, map[string]any) {
 				return 200, map[string]any{
 					"url":       "https://streaming.qobuz.example/10000001.mp3",
 					"format_id": int(qobuz.FormatMP3),
 				}
 			},
-			message: "came back as mp3-320",
+			wantErr: qobuz.ErrWrongContainer,
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -213,47 +218,22 @@ func TestFileURLRefusesWhatItCannotUse(t *testing.T) {
 			client := stub.Start(t, qobuz.Options{AuthToken: "token"})
 
 			_, err := client.FileURL(context.Background(), "10000001", qobuz.FormatHiRes)
-			if err == nil {
-				t.Fatal("FileURL should have failed")
-			}
-			if tc.wantErr != nil && !errors.Is(err, tc.wantErr) {
+			if !errors.Is(err, tc.wantErr) {
 				t.Fatalf("FileURL error = %v, want %v", err, tc.wantErr)
-			}
-			if tc.message != "" && !strings.Contains(err.Error(), tc.message) {
-				t.Fatalf("FileURL error = %v, want it to mention %q", err, tc.message)
 			}
 		})
 	}
 }
 
-// Searching needs no account; a stream URL does. Failing before the request is what makes
-// the difference visible in the logs.
-func TestFileURLWithoutAnAccountToken(t *testing.T) {
-	stub := qobuztest.New(exampleAlbum())
-	client := stub.Start(t, qobuz.Options{})
-
-	_, err := client.FileURL(context.Background(), "10000001", qobuz.FormatHiRes)
-	if !errors.Is(err, qobuz.ErrNoAuthToken) {
-		t.Fatalf("FileURL error = %v, want ErrNoAuthToken", err)
-	}
-	if got := stub.Count("/api.json/0.2/track/getFileUrl"); got != 0 {
-		t.Errorf("getFileUrl called %d times without a token", got)
-	}
-
-	if _, err := client.SearchAlbums(context.Background(), "Example Artist Example Album", 5); err != nil {
-		t.Errorf("searching should work without a token: %v", err)
-	}
-}
-
-// A file appears under the name the manifest gave it when it is whole, and not before.
+// A file appears under its final name when it is whole, and not before.
 func TestDownloadLeavesNothingHalfWritten(t *testing.T) {
 	audio := []byte("fLaC" + strings.Repeat("audio", 200))
 
 	t.Run("whole file", func(t *testing.T) {
 		path := filepath.Join(t.TempDir(), "sub", "01 - First Song.flac")
 
-		// What the destination looked like while the transfer was still running. The name in
-		// the manifest must not exist yet, however far along the transfer is.
+		// What the destination looked like while the transfer was still running. The final
+		// name must not exist yet, however far along the transfer is.
 		var appearedAs string
 		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			w.Header().Set("Content-Length", strconv.Itoa(len(audio)))
@@ -264,7 +244,7 @@ func TestDownloadLeavesNothingHalfWritten(t *testing.T) {
 			// that takes.
 			for range 200 {
 				if _, err := os.Stat(path); err == nil {
-					appearedAs = "the manifest's name"
+					appearedAs = "the final name"
 					break
 				}
 				if _, err := os.Stat(path + ".part"); err == nil {
@@ -278,12 +258,8 @@ func TestDownloadLeavesNothingHalfWritten(t *testing.T) {
 		t.Cleanup(server.Close)
 
 		client := qobuz.New(qobuz.Options{})
-		written, err := client.Download(context.Background(), &qobuz.File{URL: server.URL}, path, nil)
-		if err != nil {
+		if err := client.Download(context.Background(), server.URL, path, nil); err != nil {
 			t.Fatalf("Download: %v", err)
-		}
-		if written != int64(len(audio)) {
-			t.Errorf("wrote %d bytes, want %d", written, len(audio))
 		}
 		if appearedAs != "a temporary name" {
 			t.Errorf("mid-transfer the file was at %q, want a temporary name", appearedAs)
@@ -308,11 +284,11 @@ func TestDownloadLeavesNothingHalfWritten(t *testing.T) {
 		client := qobuz.New(qobuz.Options{})
 		path := filepath.Join(t.TempDir(), "01 - First Song.flac")
 
-		if _, err := client.Download(context.Background(), &qobuz.File{URL: server.URL}, path, nil); err == nil {
+		if err := client.Download(context.Background(), server.URL, path, nil); err == nil {
 			t.Fatal("Download should have failed")
 		}
 		if _, err := os.Stat(path); !os.IsNotExist(err) {
-			t.Error("a half-written file must not appear under the manifest's name")
+			t.Error("a half-written file must not appear under its final name")
 		}
 		if _, err := os.Stat(path + ".part"); !os.IsNotExist(err) {
 			t.Error("the temporary file should have been removed")
@@ -344,16 +320,16 @@ func TestStreamIsNotBoundByTheApiTimeout(t *testing.T) {
 		APIURL:  server.URL + "/slow",
 		AppID:   "798273057",
 		Secrets: []string{"s"},
-		Timeout: 100 * time.Millisecond,
+		Timeout: 100 * time.Millisecond, RetryWait: time.Millisecond,
 	})
 	ctx := context.Background()
 
-	if _, err := client.Album(ctx, "1"); err == nil {
+	if _, err := client.Album(ctx, "1"); !errors.Is(err, context.DeadlineExceeded) {
 		t.Error("an API call past its timeout should fail")
 	}
 
 	path := filepath.Join(t.TempDir(), "airbag.flac")
-	if _, err := client.Download(ctx, &qobuz.File{URL: server.URL + "/audio"}, path, nil); err != nil {
+	if err := client.Download(ctx, server.URL+"/audio", path, nil); err != nil {
 		t.Fatalf("Download: %v", err)
 	}
 	body, err := os.ReadFile(path)
@@ -368,40 +344,30 @@ func TestStreamIsNotBoundByTheApiTimeout(t *testing.T) {
 // A started stream that goes quiet is bounded by nothing else: the API timeout is deliberately
 // not on it, and the caller's context outlives a whole album.
 func TestAStalledStreamIsGivenUpOn(t *testing.T) {
-	release := make(chan struct{})
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		// A response that arrived and a body that never finishes, which is what a wedged
 		// CDN edge looks like from here.
 		w.Header().Set("Content-Length", "4096")
 		_, _ = w.Write([]byte("f"))
 		w.(http.Flusher).Flush()
-		select {
-		case <-release:
-		case <-r.Context().Done():
-		}
+		<-r.Context().Done()
 	}))
-	t.Cleanup(func() { close(release); server.Close() })
+	t.Cleanup(server.Close)
 
 	client := qobuz.New(qobuz.Options{StallTimeout: 50 * time.Millisecond})
 	path := filepath.Join(t.TempDir(), "01 - First Song.flac")
 
-	done := make(chan error, 1)
-	go func() {
-		_, err := client.Download(context.Background(), &qobuz.File{URL: server.URL}, path, nil)
-		done <- err
-	}()
-
-	select {
-	case err := <-done:
-		if !errors.Is(err, qobuz.ErrStalled) {
-			t.Fatalf("Download error = %v, want ErrStalled", err)
-		}
-	case <-time.After(5 * time.Second):
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	if err := client.Download(ctx, server.URL, path, nil); !errors.Is(err, qobuz.ErrStalled) {
+		t.Fatalf("Download error = %v, want ErrStalled", err)
+	}
+	if ctx.Err() != nil {
 		t.Fatal("Download did not give up on a stalled stream")
 	}
 
 	if _, err := os.Stat(path); !os.IsNotExist(err) {
-		t.Error("a stalled transfer must not appear under the manifest's name")
+		t.Error("a stalled transfer must not appear under its final name")
 	}
 	if _, err := os.Stat(path + ".part"); !os.IsNotExist(err) {
 		t.Error("the temporary file should have been removed")
@@ -426,45 +392,23 @@ func TestASlowStreamIsNotAStalledOne(t *testing.T) {
 	client := qobuz.New(qobuz.Options{StallTimeout: 200 * time.Millisecond})
 	path := filepath.Join(t.TempDir(), "01 - First Song.flac")
 
-	written, err := client.Download(context.Background(), &qobuz.File{URL: server.URL}, path, nil)
-	if err != nil {
+	if err := client.Download(context.Background(), server.URL, path, nil); err != nil {
 		t.Fatalf("Download: %v", err)
 	}
-	if written != int64(len(audio)) {
-		t.Errorf("wrote %d bytes, want %d", written, len(audio))
+	if got, err := os.ReadFile(path); err != nil || string(got) != string(audio) {
+		t.Errorf("file = %q, %v", got, err)
 	}
 }
 
 // The stall clock runs only while Read is in flight; delays between Read calls (such as slow
 // disk writes) do not trigger a stall.
 func TestStallReaderPausesClockBetweenReads(t *testing.T) {
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Length", "11")
-		_, _ = w.Write([]byte("first"))
-		w.(http.Flusher).Flush()
-		select {
-		case <-r.Context().Done():
-		case <-time.After(20 * time.Millisecond):
-			_, _ = w.Write([]byte("second"))
-		}
-	}))
-	t.Cleanup(server.Close)
-
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, server.URL, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	resp, err := http.DefaultClient.Do(req)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer func() { _ = resp.Body.Close() }()
-
+	stream := &scriptedStream{reads: []scriptedRead{{data: []byte("first")}, {data: []byte("second")}}}
 	limit := 50 * time.Millisecond
-	reader := qobuz.NewStallReaderForTest(resp.Body, cancel, limit)
+	reader := qobuz.NewStallReaderForTest(stream, cancel, limit)
 	defer func() { _ = reader.Close() }()
 
 	buf := make([]byte, 5)
@@ -478,30 +422,26 @@ func TestStallReaderPausesClockBetweenReads(t *testing.T) {
 
 	buf = make([]byte, 10)
 	n, err = reader.Read(buf)
-	if (err != nil && !errors.Is(err, io.EOF)) || n != 6 {
+	if err != nil || n != 6 {
 		t.Fatalf("second Read after pause: n=%d err=%v", n, err)
+	}
+	if ctx.Err() != nil {
+		t.Fatal("the pause between reads was taken for a stall")
 	}
 }
 
 // A stall that fires during a read where bytes were returned must remain sticky so that the
 // subsequent read on the cancelled transport reports ErrStalled, not context.Canceled.
 func TestStallReaderRemainsStalledAcrossReads(t *testing.T) {
-	_, cancel := context.WithCancel(context.Background())
-	defer cancel()
-
 	limit := 20 * time.Millisecond
 	stream := &scriptedStream{
-		reads: []struct {
-			data []byte
-			wait time.Duration
-			err  error
-		}{
+		reads: []scriptedRead{
 			{data: []byte("hello"), wait: 50 * time.Millisecond, err: nil},
 			{data: nil, err: context.Canceled},
 		},
 	}
 
-	reader := qobuz.NewStallReaderForTest(stream, cancel, limit)
+	reader := qobuz.NewStallReaderForTest(stream, func() {}, limit)
 	defer func() { _ = reader.Close() }()
 
 	buf := make([]byte, 10)
@@ -516,12 +456,14 @@ func TestStallReaderRemainsStalledAcrossReads(t *testing.T) {
 	}
 }
 
+type scriptedRead struct {
+	data []byte
+	wait time.Duration
+	err  error
+}
+
 type scriptedStream struct {
-	reads []struct {
-		data []byte
-		wait time.Duration
-		err  error
-	}
+	reads []scriptedRead
 	index int
 }
 
@@ -531,9 +473,7 @@ func (s *scriptedStream) Read(p []byte) (int, error) {
 	}
 	r := s.reads[s.index]
 	s.index++
-	if r.wait > 0 {
-		time.Sleep(r.wait)
-	}
+	time.Sleep(r.wait)
 	copy(p, r.data)
 	return len(r.data), r.err
 }
@@ -568,11 +508,49 @@ func TestUnreadablePlayerBundle(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			stub := qobuztest.New(exampleAlbum())
 			tc.prepare(stub)
-			client := stub.Start(t, qobuz.Options{})
+			client := stub.Start(t, qobuz.Options{RetryWait: time.Millisecond})
 
 			_, err := client.SearchAlbums(context.Background(), "Example Artist Example Album", 5)
 			if err == nil || !strings.Contains(err.Error(), tc.message) {
 				t.Fatalf("SearchAlbums error = %v, want it to mention %q", err, tc.message)
+			}
+		})
+	}
+}
+
+// The token opens the account to whoever receives it, and net/http forwards a header of its
+// own naming to wherever a redirect points.
+func TestTheTokenDoesNotFollowARedirectElsewhere(t *testing.T) {
+	for _, tc := range []struct {
+		name, target, want string
+	}{
+		{"same host", "https://qobuz.invalid/moved", "token"},
+		{"another host", "https://elsewhere.invalid/moved", ""},
+		{"plain http", "http://qobuz.invalid/moved", ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var received []string
+			real := http.DefaultTransport
+			http.DefaultTransport = roundTripper(func(r *http.Request) (*http.Response, error) {
+				received = append(received, r.Header.Get("X-User-Auth-Token"))
+				response := &http.Response{
+					StatusCode: http.StatusOK, Request: r, Header: http.Header{},
+					Body: io.NopCloser(strings.NewReader(`{"id":"1"}`)),
+				}
+				if r.URL.Path != "/moved" {
+					response.StatusCode = http.StatusFound
+					response.Header.Set("Location", tc.target)
+				}
+				return response, nil
+			})
+			t.Cleanup(func() { http.DefaultTransport = real })
+			client := qobuz.New(qobuz.Options{APIURL: "https://qobuz.invalid", AuthToken: "token", AppID: "798273057"})
+
+			if _, err := client.User(context.Background()); err != nil {
+				t.Fatalf("User: %v", err)
+			}
+			if want := []string{"token", tc.want}; !slices.Equal(received, want) {
+				t.Errorf("tokens received = %q, want %q", received, want)
 			}
 		})
 	}

@@ -1,18 +1,24 @@
 package tag
 
 import (
-	"fmt"
+	"io"
+	"os"
+	"slices"
 
 	"github.com/go-flac/flacpicture"
 	"github.com/go-flac/flacvorbis"
 	"github.com/go-flac/go-flac"
 )
 
+// maxBlockLength is what the 24-bit length of a metadata block can say. go-flac drops the
+// higher bits without an error, which corrupts the file.
+const maxBlockLength = 1<<24 - 1
+
 // writeFLAC replaces the Vorbis comment and picture blocks and saves the file. go-flac's Save
-// rewrites the whole file, which is fine here: the file is our own download, not somebody's
-// library, and an interrupted write is a download to redo.
+// truncates its target before writing, so it never gets the track itself: a partial file under
+// the final name would pass for a finished download on the next run.
 func writeFLAC(path string, t *Tags) error {
-	f, err := flac.ParseFile(path)
+	f, err := parseFLAC(path)
 	if err != nil {
 		return err
 	}
@@ -30,7 +36,7 @@ func writeFLAC(path string, t *Tags) error {
 	set("COMPOSER", t.Composer)
 	set("GENRE", t.Genre)
 	set("DATE", t.Date)
-	set("YEAR", t.Year())
+	set("YEAR", t.Date[:min(4, len(t.Date))])
 	set("LABEL", t.Label)
 	set("ORGANIZATION", t.Label)
 	set("COPYRIGHT", t.Copyright)
@@ -44,33 +50,65 @@ func writeFLAC(path string, t *Tags) error {
 	set("DISCTOTAL", itoa(t.DiscTotal))
 	set("TOTALDISCS", itoa(t.DiscTotal))
 
-	f.Meta = withoutBlocks(f.Meta, flac.VorbisComment, flac.Picture)
+	// Old blocks go first, so a rewrite replaces them instead of accumulating duplicates.
+	f.Meta = slices.DeleteFunc(f.Meta, func(b *flac.MetaDataBlock) bool {
+		return b.Type == flac.VorbisComment || b.Type == flac.Picture
+	})
 	commentBlock := comment.Marshal()
 	f.Meta = append(f.Meta, &commentBlock)
 
 	if len(t.Cover) > 0 {
+		// Artwork is an extra: a cover that does not decode, or is too large for a block, is
+		// left out rather than failing the write.
 		picture, err := flacpicture.NewFromImageData(flacpicture.PictureTypeFrontCover, "", t.Cover, t.coverMIME())
-		if err != nil {
-			return fmt.Errorf("build picture block: %w", err)
+		if err == nil {
+			if pictureBlock := picture.Marshal(); len(pictureBlock.Data) <= maxBlockLength {
+				f.Meta = append(f.Meta, &pictureBlock)
+			}
 		}
-		pictureBlock := picture.Marshal()
-		f.Meta = append(f.Meta, &pictureBlock)
 	}
-	return f.Save(path)
+	return replaceFLAC(path, f)
 }
 
-// withoutBlocks drops every block of the given types, so a rewrite replaces them instead of
-// accumulating duplicates.
-func withoutBlocks(meta []*flac.MetaDataBlock, types ...flac.BlockType) []*flac.MetaDataBlock {
-	drop := make(map[flac.BlockType]struct{}, len(types))
-	for _, t := range types {
-		drop[t] = struct{}{}
+// parseFLAC is flac.ParseFile, which panics on a file that ends before the first frame's sync
+// code.
+func parseFLAC(path string) (*flac.File, error) {
+	file, err := os.Open(path)
+	if err != nil {
+		return nil, err
 	}
-	kept := meta[:0]
-	for _, block := range meta {
-		if _, skip := drop[block.Type]; !skip {
-			kept = append(kept, block)
-		}
+	defer func() { _ = file.Close() }()
+	f, err := flac.ParseMetadata(file)
+	if err != nil {
+		return nil, err
 	}
-	return kept
+	f.Frames, err = io.ReadAll(file)
+	if err != nil {
+		return nil, err
+	}
+	if len(f.Frames) < 2 || f.Frames[0] != 0xFF || f.Frames[1]>>2 != 0x3E {
+		return nil, flac.ErrorNoSyncCode
+	}
+	return f, nil
+}
+
+// replaceFLAC saves f beside path and renames it into place, so path holds either the old
+// file or the whole new one.
+func replaceFLAC(path string, f *flac.File) error {
+	info, err := os.Stat(path)
+	if err != nil {
+		return err
+	}
+	temporary := path + ".tag"
+	err = f.Save(temporary)
+	if err == nil {
+		// Some mounts (vfat, some network shares) refuse this, and the tags matter more
+		// than the mode.
+		_ = os.Chmod(temporary, info.Mode().Perm())
+		err = os.Rename(temporary, path)
+	}
+	if err != nil {
+		_ = os.Remove(temporary)
+	}
+	return err
 }

@@ -10,18 +10,15 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
-	"sync"
 )
 
 // Store is the file of downloaded ids. A nil *Store remembers nothing and skips nothing.
 type Store struct {
 	path string
-
-	mu   sync.Mutex
 	seen map[string]bool
 }
 
-// Open reads the file at path, creating its directory. A missing file is an empty history.
+// Open reads the file at path. A missing file is an empty history.
 func Open(path string) (*Store, error) {
 	s := &Store{path: path, seen: map[string]bool{}}
 	f, err := os.Open(path)
@@ -29,7 +26,7 @@ func Open(path string) (*Store, error) {
 		return s, nil
 	}
 	if err != nil {
-		return nil, fmt.Errorf("history: open %s: %w", path, err)
+		return nil, fmt.Errorf("history: %w", err)
 	}
 	defer func() { _ = f.Close() }()
 
@@ -45,21 +42,11 @@ func Open(path string) (*Store, error) {
 	return s, nil
 }
 
-// Path is where the history lives.
-func (s *Store) Path() string {
-	if s == nil {
-		return ""
-	}
-	return s.path
-}
-
 // Has reports whether kind:id has been downloaded before.
 func (s *Store) Has(kind, id string) bool {
 	if s == nil {
 		return false
 	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
 	return s.seen[key(kind, id)]
 }
 
@@ -68,8 +55,6 @@ func (s *Store) Add(kind, id string) error {
 	if s == nil {
 		return nil
 	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
 	k := key(kind, id)
 	if s.seen[k] {
 		return nil
@@ -77,11 +62,15 @@ func (s *Store) Add(kind, id string) error {
 	if err := os.MkdirAll(filepath.Dir(s.path), 0o755); err != nil {
 		return fmt.Errorf("history: %w", err)
 	}
-	f, err := os.OpenFile(s.path, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o644)
+	f, err := os.OpenFile(s.path, os.O_APPEND|os.O_CREATE|os.O_RDWR, 0o644)
 	if err != nil {
 		return fmt.Errorf("history: %w", err)
 	}
-	_, err = f.WriteString(k + "\n")
+	line := k + "\n"
+	if !atLineStart(f) {
+		line = "\n" + line
+	}
+	_, err = f.WriteString(line)
 	if closeErr := f.Close(); err == nil {
 		err = closeErr
 	}
@@ -92,14 +81,20 @@ func (s *Store) Add(kind, id string) error {
 	return nil
 }
 
-// Len is how many entries the history holds.
-func (s *Store) Len() int {
-	if s == nil {
-		return 0
+// atLineStart reports whether what is appended to f starts a line of its own: an editor may
+// have left the last one without its newline. When f cannot tell, the answer is no, since a
+// blank line does no harm.
+func atLineStart(f *os.File) bool {
+	info, err := f.Stat()
+	if err != nil {
+		return false
 	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	return len(s.seen)
+	if info.Size() == 0 {
+		return true
+	}
+	last := make([]byte, 1)
+	_, err = f.ReadAt(last, info.Size()-1)
+	return err == nil && last[0] == '\n'
 }
 
 // Purge deletes the file. A history that never existed is already purged.

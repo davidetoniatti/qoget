@@ -16,9 +16,9 @@ artist or label discographies as tagged FLAC or MP3 files, from a URL or a searc
 - Tags from Qobuz metadata: Vorbis comments on FLAC, ID3v2.4 on MP3, optional embedded cover
 - Cover art in three sizes (1400 px, original, 600 px)
 - Configurable folder and file name templates, `Disc N` folders for multi-disc albums, `.m3u` playlists
-- Download history: nothing is fetched twice unless asked
+- Download history: albums and tracks already downloaded are skipped on later runs
 - Retries on network failures; half-written files never appear under their final name
-- Single static binary, no runtime dependencies
+- Single binary, no runtime dependencies to install (release builds are statically linked)
 
 ## Installation
 
@@ -28,7 +28,7 @@ artist or label discographies as tagged FLAC or MP3 files, from a URL or a searc
 go install github.com/davidetoniatti/qoget/cmd/qoget@latest
 ```
 
-Requires Go 1.25 or newer. The binary is installed in `$(go env GOPATH)/bin`.
+Requires Go 1.26 or newer. The binary is installed in `$(go env GOPATH)/bin`.
 
 ### Binaries
 
@@ -99,7 +99,7 @@ Accepted URL forms:
 | track | `www.qobuz.com/<locale>/track/<id>`, `open.qobuz.com/track/<id>` |
 | artist | `www.qobuz.com/<locale>/interpreter/<slug>/<id>`, `open.qobuz.com/artist/<id>` |
 | label | `www.qobuz.com/<locale>/label/<slug>/<id>` |
-| playlist | `www.qobuz.com/<locale>/playlist/<slug>/<id>`, `open.qobuz.com/playlist/<id>` |
+| playlist | `www.qobuz.com/<locale>/playlists/<slug>/<id>`, `www.qobuz.com/<locale>/playlist/<slug>/<id>`, `open.qobuz.com/playlist/<id>` |
 
 ### Search
 
@@ -120,7 +120,8 @@ qoget info https://www.qobuz.com/it-it/album/another-album-another-artist/000000
 ### Flags
 
 Available on `dl`, `search`, `lucky` and `info`. Each defaults to the configuration value in
-the second column.
+the second column. Flags may come before or after the arguments; after `--` everything is an
+argument, so a search term starting with `-` goes there (`qoget search artist name -- -live`).
 
 | Flag | Config key | Description |
 | --- | --- | --- |
@@ -139,8 +140,10 @@ the second column.
 | `-track-format` | `track_format` | Track file name template |
 | `-i` | | (`dl` only) File of URLs, one per line |
 
-The requested quality is a ceiling: Qobuz serves what the master has, and the folder is named
-for what was delivered. FLAC never falls back to MP3.
+Without `-no-fallback` the requested quality is a ceiling: Qobuz serves what the master has, and
+the folder is named for what the album offers. A track Qobuz does not serve in that quality, or
+keeps answering with a server error, is taken in the next lower one; its output line names the
+quality delivered. FLAC never falls back to MP3.
 
 ## Configuration
 
@@ -148,11 +151,11 @@ File: `~/.config/qoget/config.json` (`$XDG_CONFIG_HOME/qoget/config.json`, or th
 `$QOGET_CONFIG`). Created by `qoget login` with mode `0600`.
 
 ```sh
-qoget config show                       # token and secrets redacted
+qoget config show                       # token redacted
 qoget config set quality flac-24-96
 qoget config set directory ~/Music/Qobuz
 qoget config set embed_art true
-qoget config reset                      # defaults, token kept
+qoget config reset                      # defaults, token kept (a broken file is kept as .bak, .bak.2, ...)
 ```
 
 Keys: `auth_token`, `directory`, `quality`, `limit`, `folder_format`, `track_format`,
@@ -192,9 +195,12 @@ are one flat folder with tracks numbered in playlist order.
 
 ### History
 
-`~/.config/qoget/downloaded.txt`, one `kind:id` per line. Completed albums and tracks are
-recorded and skipped on later runs; an album with a failed track is not recorded, so a rerun
-completes it. Files already present on disk are never re-downloaded.
+`~/.config/qoget/downloaded.txt` (`$XDG_CONFIG_HOME/qoget/downloaded.txt`; `$QOGET_CONFIG` does
+not move it), one `kind:id` per line. Completed albums and tracks are
+recorded and skipped on later runs; an album is recorded as an album, not track by track, and
+one with a failed track is not recorded, so a rerun completes it. Playlists neither read nor
+update the history. A file already present at its destination path is not downloaded again;
+if its ISRC or barcode is another track's, the download fails instead of passing for that file.
 
 ```sh
 qoget history           # list

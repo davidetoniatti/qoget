@@ -1,7 +1,7 @@
 package main
 
 import (
-	"bufio"
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/davidetoniatti/qoget/internal/config"
 	"github.com/davidetoniatti/qoget/internal/download"
 	"github.com/davidetoniatti/qoget/internal/link"
 	"github.com/davidetoniatti/qoget/internal/qobuz"
@@ -25,11 +26,11 @@ func (env *environment) download(ctx context.Context, args []string) error {
 	}
 	var listFile string
 	fs.StringVar(&listFile, "i", "", "read URLs from this file, one per line")
-	if err := fs.Parse(args); err != nil {
+	targets, err := parseArgs(fs, args)
+	if err != nil {
 		return err
 	}
 
-	targets := fs.Args()
 	if listFile != "" {
 		targets = append(targets, listFile)
 	}
@@ -46,36 +47,22 @@ func (env *environment) download(ctx context.Context, args []string) error {
 	if err != nil {
 		return err
 	}
-	var total download.Result
-	var failures []error
-	for _, l := range links {
-		result, err := s.fetch(ctx, l)
-		total.Downloaded += result.Downloaded
-		total.Skipped += result.Skipped
-		total.Failed += result.Failed
-		if err != nil {
-			failures = append(failures, fmt.Errorf("%s %s: %w", l.Kind, l.ID, err))
-		}
-		if ctx.Err() != nil {
-			break
-		}
-	}
-	return report(env.stdout, total, errors.Join(failures...))
+	return s.fetchAll(ctx, env.stdout, links)
 }
 
 // fetch downloads whatever one link names.
-func (s *session) fetch(ctx context.Context, l link.Link) (download.Result, error) {
+func fetch(ctx context.Context, d *download.Downloader, l link.Link) (download.Result, error) {
 	switch l.Kind {
 	case link.Album:
-		return s.downloader.AlbumByID(ctx, l.ID)
+		return d.AlbumByID(ctx, l.ID)
 	case link.Track:
-		return s.downloader.TrackByID(ctx, l.ID)
+		return d.TrackByID(ctx, l.ID)
 	case link.Playlist:
-		return s.downloader.PlaylistByID(ctx, l.ID)
+		return d.PlaylistByID(ctx, l.ID)
 	case link.Artist:
-		return s.downloader.ArtistByID(ctx, l.ID)
+		return d.ArtistByID(ctx, l.ID)
 	case link.Label:
-		return s.downloader.LabelByID(ctx, l.ID)
+		return d.LabelByID(ctx, l.ID)
 	}
 	return download.Result{}, fmt.Errorf("unsupported link %+v", l)
 }
@@ -86,16 +73,21 @@ func (s *session) fetch(ctx context.Context, l link.Link) (download.Result, erro
 func resolveTargets(targets []string) ([]link.Link, error) {
 	var links []link.Link
 	for _, target := range targets {
-		if l, err := link.Parse(target); err == nil {
+		l, parseErr := link.Parse(target)
+		if parseErr == nil {
 			links = append(links, l)
 			continue
 		}
+		if strings.Contains(target, "://") {
+			return nil, parseErr
+		}
 		data, readErr := os.ReadFile(target)
 		if readErr != nil {
-			_, parseErr := link.Parse(target)
-			return nil, fmt.Errorf("%q: %w", target, parseErr)
+			return nil, fmt.Errorf("%q: %w; not a readable file either: %w", target, parseErr, readErr)
 		}
-		for n, line := range strings.Split(string(data), "\n") {
+		// Windows editors may open a UTF-8 file with a byte order mark.
+		text := strings.TrimPrefix(string(data), "\ufeff")
+		for n, line := range strings.Split(text, "\n") {
 			line = strings.TrimSpace(line)
 			if line == "" || strings.HasPrefix(line, "#") {
 				continue
@@ -119,14 +111,15 @@ func (env *environment) info(ctx context.Context, args []string) error {
 	if err != nil {
 		return err
 	}
-	if err := fs.Parse(args); err != nil {
+	rest, err := parseArgs(fs, args)
+	if err != nil {
 		return err
 	}
-	if fs.NArg() != 1 {
+	if len(rest) != 1 {
 		fs.Usage()
 		return errors.New("info takes one URL")
 	}
-	l, err := link.Parse(fs.Arg(0))
+	l, err := link.Parse(rest[0])
 	if err != nil {
 		return err
 	}
@@ -148,7 +141,7 @@ func (env *environment) info(ctx context.Context, args []string) error {
 			return err
 		}
 		fmt.Fprintf(w, "track    %s\n", track.FullTitle())
-		fmt.Fprintf(w, "by       %s\n", orText(track.Performer, track.Album.Artist))
+		fmt.Fprintf(w, "by       %s\n", cmp.Or(track.Performer, track.Album.Artist))
 		fmt.Fprintf(w, "album    %s - %s (%s)\n", track.Album.Artist, track.Album.FullTitle(), track.Album.Year())
 		fmt.Fprintf(w, "length   %s   isrc %s   %s\n", clock(track.Duration), track.ISRC, streamable(track.Streamable))
 	case link.Artist:
@@ -186,7 +179,7 @@ func printAlbum(w io.Writer, album *qobuz.Album) {
 	fmt.Fprintf(w, "album    %s\n", album.FullTitle())
 	fmt.Fprintf(w, "artist   %s\n", album.Artist)
 	fmt.Fprintf(w, "released %s   label %s   genre %s\n", album.Date, album.Label, album.Genre)
-	fmt.Fprintf(w, "quality  %d-bit/%skHz   hi-res %s   %s\n", album.MaxBitDepth, strconv.FormatFloat(album.MaxSampleRate, 'f', -1, 64), yesNo(album.HiResStreamable), streamable(album.Streamable))
+	fmt.Fprintf(w, "quality  %d-bit/%vkHz   hi-res %s   %s\n", album.MaxBitDepth, album.MaxSampleRate, yesNo(album.HiResStreamable), streamable(album.Streamable))
 	fmt.Fprintf(w, "id       %s   upc %s   %d tracks on %d disc(s)\n\n", album.ID, album.UPC, album.TrackCount, max(album.MediaCount, 1))
 	for _, track := range album.Tracks {
 		flag := ""
@@ -199,8 +192,8 @@ func printAlbum(w io.Writer, album *qobuz.Album) {
 
 func printAlbumList(w io.Writer, albums []qobuz.Album) {
 	for i, album := range albums {
-		fmt.Fprintf(w, "%3d. %s - %s (%s)  %d tracks  %d-bit/%skHz  %s  id=%s\n", i+1, album.Artist, album.FullTitle(), album.Year(),
-			album.TrackCount, album.MaxBitDepth, strconv.FormatFloat(album.MaxSampleRate, 'f', -1, 64), streamable(album.Streamable), album.ID)
+		fmt.Fprintf(w, "%3d. %s - %s (%s)  %d tracks  %d-bit/%vkHz  %s  id=%s\n", i+1, album.Artist, album.FullTitle(), album.Year(),
+			album.TrackCount, album.MaxBitDepth, album.MaxSampleRate, streamable(album.Streamable), album.ID)
 	}
 }
 
@@ -210,17 +203,24 @@ func (env *environment) search(ctx context.Context, args []string) error {
 	if err != nil {
 		return err
 	}
+	if f.cfg.Limit <= 0 { // from the file, which may be edited by hand
+		f.cfg.Limit = config.Default().Limit
+	}
 	var kind string
 	var limit int
 	fs.StringVar(&kind, "t", "album", "what to search for: album, track, artist or playlist")
 	fs.IntVar(&limit, "l", f.cfg.Limit, "how many results to show")
-	if err := fs.Parse(args); err != nil {
+	terms, err := parseArgs(fs, args)
+	if err != nil {
 		return err
 	}
-	query := strings.Join(fs.Args(), " ")
+	query := strings.Join(terms, " ")
 	if strings.TrimSpace(query) == "" {
 		fs.Usage()
 		return errors.New("search needs a query")
+	}
+	if limit <= 0 {
+		return fmt.Errorf("-l must be a positive number, not %d", limit)
 	}
 	s, err := env.session(f)
 	if err != nil {
@@ -237,11 +237,14 @@ func (env *environment) search(ctx context.Context, args []string) error {
 	}
 
 	fmt.Fprintf(env.stdout, "\nPick what to download (e.g. 1,3-5 or all; q to quit): ")
-	line, err := bufio.NewReader(env.stdin).ReadString('\n')
-	if err != nil && line == "" {
+	line, err := env.readLine(ctx)
+	if ctx.Err() != nil {
+		return err
+	}
+	if err != nil {
 		return nil
 	}
-	chosen, err := selection(strings.TrimSpace(line), len(links))
+	chosen, err := selection(line, len(links))
 	if err != nil {
 		return err
 	}
@@ -249,7 +252,11 @@ func (env *environment) search(ctx context.Context, args []string) error {
 		return nil
 	}
 	fmt.Fprintln(env.stdout)
-	return s.fetchAll(ctx, env.stdout, links, chosen)
+	picked := make([]link.Link, 0, len(chosen))
+	for _, i := range chosen {
+		picked = append(picked, links[i])
+	}
+	return s.fetchAll(ctx, env.stdout, picked)
 }
 
 // lucky is "qoget lucky": the first results of a search, downloaded without asking.
@@ -262,13 +269,17 @@ func (env *environment) lucky(ctx context.Context, args []string) error {
 	var count int
 	fs.StringVar(&kind, "t", "album", "what to search for: album, track, artist or playlist")
 	fs.IntVar(&count, "n", 1, "how many results to download")
-	if err := fs.Parse(args); err != nil {
+	terms, err := parseArgs(fs, args)
+	if err != nil {
 		return err
 	}
-	query := strings.Join(fs.Args(), " ")
+	query := strings.Join(terms, " ")
 	if strings.TrimSpace(query) == "" {
 		fs.Usage()
 		return errors.New("lucky needs a query")
+	}
+	if count <= 0 {
+		return fmt.Errorf("-n must be a positive number, not %d", count)
 	}
 	s, err := env.session(f)
 	if err != nil {
@@ -282,11 +293,7 @@ func (env *environment) lucky(ctx context.Context, args []string) error {
 		return errors.New("nothing found")
 	}
 	fmt.Fprintln(env.stdout)
-	all := make([]int, len(links))
-	for i := range all {
-		all[i] = i
-	}
-	return s.fetchAll(ctx, env.stdout, links, all)
+	return s.fetchAll(ctx, env.stdout, links)
 }
 
 // find runs one search and prints the results numbered, returning them as links.
@@ -299,8 +306,8 @@ func (s *session) find(ctx context.Context, w io.Writer, kind, query string, lim
 			return nil, err
 		}
 		for i, album := range albums {
-			fmt.Fprintf(w, "%3d. %s - %s (%s)  %d tracks  %d-bit/%skHz  %s\n", i+1, album.Artist, album.FullTitle(), album.Year(),
-				album.TrackCount, album.MaxBitDepth, strconv.FormatFloat(album.MaxSampleRate, 'f', -1, 64), streamable(album.Streamable))
+			fmt.Fprintf(w, "%3d. %s - %s (%s)  %d tracks  %d-bit/%vkHz  %s\n", i+1, album.Artist, album.FullTitle(), album.Year(),
+				album.TrackCount, album.MaxBitDepth, album.MaxSampleRate, streamable(album.Streamable))
 			links = append(links, link.Link{Kind: link.Album, ID: album.ID})
 		}
 	case "track", "tracks":
@@ -309,11 +316,12 @@ func (s *session) find(ctx context.Context, w io.Writer, kind, query string, lim
 			return nil, err
 		}
 		for i, track := range tracks {
-			album := ""
+			performer, album := track.Performer, ""
 			if track.Album != nil {
+				performer = cmp.Or(performer, track.Album.Artist)
 				album = fmt.Sprintf("  [%s - %s (%s)]", track.Album.Artist, track.Album.FullTitle(), track.Album.Year())
 			}
-			fmt.Fprintf(w, "%3d. %s - %s  %s%s\n", i+1, orText(track.Performer, ""), track.FullTitle(), clock(track.Duration), album)
+			fmt.Fprintf(w, "%3d. %s - %s  %s%s\n", i+1, performer, track.FullTitle(), clock(track.Duration), album)
 			links = append(links, link.Link{Kind: link.Track, ID: track.ID})
 		}
 	case "artist", "artists":
@@ -340,19 +348,27 @@ func (s *session) find(ctx context.Context, w io.Writer, kind, query string, lim
 	return links, nil
 }
 
-func (s *session) fetchAll(ctx context.Context, w io.Writer, links []link.Link, chosen []int) error {
+func (s *session) fetchAll(ctx context.Context, w io.Writer, links []link.Link) error {
+	downloader, err := s.downloader()
+	if err != nil {
+		return err
+	}
 	var total download.Result
 	var failures []error
-	for _, i := range chosen {
-		result, err := s.fetch(ctx, links[i])
-		total.Downloaded += result.Downloaded
-		total.Skipped += result.Skipped
-		total.Failed += result.Failed
-		if err != nil {
-			failures = append(failures, fmt.Errorf("%s %s: %w", links[i].Kind, links[i].ID, err))
-		}
-		if ctx.Err() != nil {
+	for i, l := range links {
+		if err := ctx.Err(); err != nil {
+			failures = append(failures, fmt.Errorf("%d of %d links not started: %w", len(links)-i, len(links), err))
 			break
+		}
+		result, err := fetch(ctx, downloader, l)
+		total.Add(result)
+		if err != nil {
+			failures = append(failures, fmt.Errorf("%s %s: %w", l.Kind, l.ID, err))
+			// No track is counted for a link that could not be read, nor for one interrupted before
+			// its first track.
+			if result.Downloaded+result.Skipped+result.Failed == 0 {
+				total.Failed++
+			}
 		}
 	}
 	return report(w, total, errors.Join(failures...))
@@ -416,19 +432,9 @@ func yesNo(b bool) string {
 }
 
 func cut(s string, n int) string {
-	if len(s) <= n {
-		return s
-	}
 	runes := []rune(s)
 	if len(runes) <= n {
 		return s
 	}
 	return string(runes[:n-1]) + "…"
-}
-
-func orText(value, fallback string) string {
-	if value == "" {
-		return fallback
-	}
-	return value
 }

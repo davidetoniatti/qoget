@@ -62,7 +62,8 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) error {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
-	env := &environment{stdin: stdin, stdout: stdout, stderr: stderr, configPath: config.Path()}
+	env := &environment{stdin: stdin, stdout: stdout, stderr: stderr}
+	env.configPath, env.configErr = config.Path()
 	switch command, rest := args[0], args[1:]; command {
 	case "dl", "download":
 		return env.download(ctx, rest)
@@ -92,112 +93,132 @@ type environment struct {
 	stdin          io.Reader
 	stdout, stderr io.Writer
 	configPath     string
+	// configErr is why there is no configPath. It stops the commands that use the settings, but
+	// not their help.
+	configErr error
 }
 
 // downloadFlags are the flags the downloading commands share. Each starts from the
 // configuration, so a flag typed is a one-off and one saved with "config set" is the norm.
 type downloadFlags struct {
-	cfg          *config.Config
-	quality      string
-	directory    string
-	embedArt     bool
-	noCover      bool
-	ogCover      bool
-	coverSize    string
-	albumsOnly   bool
-	noHistory    bool
-	albumM3U     bool
-	noM3U        bool
-	noFallback   bool
-	folderFormat string
-	trackFormat  string
+	cfg     *config.Config
+	ogCover bool
 }
 
 func (env *environment) newFlagSet(name, synopsis string) (*flag.FlagSet, *downloadFlags, error) {
-	cfg, err := config.Load(env.configPath)
+	cfg, err := config.Load(env.configPath) // the defaults when there is no path, for the help
 	if err != nil {
 		return nil, nil, err
 	}
 	fs := flag.NewFlagSet(name, flag.ContinueOnError)
-	fs.SetOutput(env.stderr)
+	// Parse prints the error it returns, and main prints it too: only the usage is let through.
+	fs.SetOutput(io.Discard)
 	fs.Usage = func() {
+		fs.SetOutput(env.stderr)
 		fmt.Fprintf(env.stderr, "Usage: qoget %s\n\nFlags:\n", synopsis)
 		fs.PrintDefaults()
+		fmt.Fprint(env.stderr, "\nFlags may also follow the arguments. After \"--\" everything is an argument, even if it\nstarts with \"-\".\n")
 	}
 
 	f := &downloadFlags{cfg: cfg}
-	fs.StringVar(&f.quality, "q", cfg.Quality, "quality to ask for: flac-24-192, flac-24-96, flac-16, mp3-320 (or 27, 7, 6, 5)")
-	fs.StringVar(&f.directory, "d", cfg.Directory, "directory downloads go into")
-	fs.BoolVar(&f.embedArt, "embed-art", cfg.EmbedArt, "embed the cover in every track")
-	fs.BoolVar(&f.noCover, "no-cover", cfg.NoCover, "leave no cover.jpg beside the tracks")
+	fs.StringVar(&f.cfg.Quality, "q", cfg.Quality, "quality to ask for: flac-24-192, flac-24-96, flac-16, mp3-320 (or 27, 7, 6, 5)")
+	fs.StringVar(&f.cfg.Directory, "d", cfg.Directory, "directory downloads go into")
+	fs.BoolVar(&f.cfg.EmbedArt, "embed-art", cfg.EmbedArt, "embed the cover in every track")
+	fs.BoolVar(&f.cfg.NoCover, "no-cover", cfg.NoCover, "save no cover.jpg beside the tracks")
 	fs.BoolVar(&f.ogCover, "og-cover", false, "fetch the cover as the label supplied it (same as -cover-size org)")
-	fs.StringVar(&f.coverSize, "cover-size", cfg.CoverSize, "cover rendition: max (1400px), org (original), large (600px)")
-	fs.BoolVar(&f.albumsOnly, "albums-only", cfg.AlbumsOnly, "for artists and labels: skip singles, EPs and various-artists compilations")
-	fs.BoolVar(&f.noHistory, "no-db", cfg.NoHistory, "ignore the history of what was downloaded (and do not add to it)")
-	fs.BoolVar(&f.albumM3U, "m3u", cfg.AlbumM3U, "write an .m3u beside every album")
-	fs.BoolVar(&f.noM3U, "no-m3u", cfg.NoM3U, "write no .m3u for playlists")
-	fs.BoolVar(&f.noFallback, "no-fallback", cfg.NoFallback, "refuse a lower quality than asked for instead of taking the best available")
-	fs.StringVar(&f.folderFormat, "folder-format", cfg.FolderFormat, "template for the album folder")
-	fs.StringVar(&f.trackFormat, "track-format", cfg.TrackFormat, "template for the track file")
+	fs.StringVar(&f.cfg.CoverSize, "cover-size", cfg.CoverSize, "cover rendition: max (1400px), org (original), large (600px)")
+	fs.BoolVar(&f.cfg.AlbumsOnly, "albums-only", cfg.AlbumsOnly, "for artists and labels: skip singles, EPs and various-artists compilations")
+	fs.BoolVar(&f.cfg.NoHistory, "no-db", cfg.NoHistory, "ignore the history of what was downloaded (and do not add to it)")
+	fs.BoolVar(&f.cfg.AlbumM3U, "m3u", cfg.AlbumM3U, "write an .m3u in every album folder")
+	fs.BoolVar(&f.cfg.NoM3U, "no-m3u", cfg.NoM3U, "write no .m3u for playlists")
+	fs.BoolVar(&f.cfg.NoFallback, "no-fallback", cfg.NoFallback, "refuse a lower quality than asked for instead of taking the best available")
+	fs.StringVar(&f.cfg.FolderFormat, "folder-format", cfg.FolderFormat, "template for the album folder")
+	fs.StringVar(&f.cfg.TrackFormat, "track-format", cfg.TrackFormat, "template for the track file")
 	return fs, f, nil
 }
 
-// session is a configured client and downloader.
+// parseArgs parses args and returns the positional ones. The flag package stops at the first
+// of those; flags are accepted after them too, up to a "--".
+func parseArgs(fs *flag.FlagSet, args []string) ([]string, error) {
+	var positional []string
+	for {
+		if err := fs.Parse(args); err != nil {
+			return nil, err
+		}
+		rest := fs.Args()
+		parsed := args[:len(args)-len(rest)]
+		if len(rest) == 0 || len(parsed) > 0 && parsed[len(parsed)-1] == "--" {
+			return append(positional, rest...), nil
+		}
+		positional = append(positional, rest[0])
+		args = rest[1:]
+	}
+}
+
+// session is what the commands that ask Qobuz for something share. The options still lack the
+// directory and the history, which only a download needs: see downloader.
 type session struct {
-	client     *qobuz.Client
-	downloader *download.Downloader
-	history    *history.Store
+	cfg     *config.Config
+	client  *qobuz.Client
+	options download.Options
 }
 
 func (env *environment) session(f *downloadFlags) (*session, error) {
+	if env.configErr != nil {
+		return nil, env.configErr
+	}
 	if f.cfg.AuthToken == "" {
 		return nil, errors.New("no account token: run \"qoget login\" first (or set QOGET_AUTH_TOKEN)")
 	}
-	format, err := qobuz.ParseFormat(f.quality)
+	format, err := qobuz.ParseFormat(f.cfg.Quality)
 	if err != nil {
 		return nil, err
 	}
 	if f.ogCover {
-		f.coverSize = string(qobuz.CoverOriginal)
+		f.cfg.CoverSize = string(qobuz.CoverOriginal)
 	}
-	coverSize, err := qobuz.ParseCoverSize(f.coverSize)
+	coverSize, err := qobuz.ParseCoverSize(f.cfg.CoverSize)
 	if err != nil {
 		return nil, err
-	}
-
-	var store *history.Store
-	if !f.noHistory {
-		if store, err = history.Open(config.HistoryPath()); err != nil {
-			return nil, err
-		}
 	}
 
 	client := qobuz.New(qobuz.Options{
 		AuthToken:  f.cfg.AuthToken,
-		NoFallback: f.noFallback,
-		AppID:      f.cfg.AppID,
-		Secrets:    f.cfg.Secrets,
+		NoFallback: f.cfg.NoFallback,
 	})
-	downloader, err := download.New(download.Options{
+	return &session{cfg: f.cfg, client: client, options: download.Options{
 		Client:        client,
-		Directory:     f.directory,
 		Quality:       format,
-		FolderFormat:  f.folderFormat,
-		TrackFormat:   f.trackFormat,
-		EmbedArt:      f.embedArt,
-		NoCover:       f.noCover,
+		NoFallback:    f.cfg.NoFallback,
+		FolderFormat:  f.cfg.FolderFormat,
+		TrackFormat:   f.cfg.TrackFormat,
+		EmbedArt:      f.cfg.EmbedArt,
+		NoCover:       f.cfg.NoCover,
 		CoverSize:     coverSize,
-		AlbumM3U:      f.albumM3U,
-		NoPlaylistM3U: f.noM3U,
-		AlbumsOnly:    f.albumsOnly,
-		History:       store,
+		AlbumM3U:      f.cfg.AlbumM3U,
+		NoPlaylistM3U: f.cfg.NoM3U,
+		AlbumsOnly:    f.cfg.AlbumsOnly,
 		Out:           env.stdout,
 		Interactive:   isTerminal(env.stdout),
-	})
-	if err != nil {
+	}}, nil
+}
+
+func (s *session) downloader() (*download.Downloader, error) {
+	options := s.options
+	var err error
+	if options.Directory, err = config.ExpandHome(s.cfg.Directory); err != nil {
 		return nil, err
 	}
-	return &session{client: client, downloader: downloader, history: store}, nil
+	if !s.cfg.NoHistory {
+		path, err := config.HistoryPath()
+		if err != nil {
+			return nil, err
+		}
+		if options.History, err = history.Open(path); err != nil {
+			return nil, err
+		}
+	}
+	return download.New(options)
 }
 
 func isTerminal(w io.Writer) bool {

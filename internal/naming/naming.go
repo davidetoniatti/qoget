@@ -4,8 +4,10 @@ package naming
 
 import (
 	"fmt"
+	"regexp"
 	"strings"
 	"unicode"
+	"unicode/utf8"
 )
 
 // Defaults are the templates used when the configuration names none.
@@ -46,7 +48,7 @@ func Expand(template string, vars Variables) string {
 	return Sanitize(b.String())
 }
 
-// Variables lists the names a template may use, for the help text.
+// Names lists the variables a template may use, for the help text.
 func Names() []string {
 	return []string{
 		"artist", "albumartist", "album", "version", "year", "date", "label", "genre",
@@ -60,17 +62,20 @@ func Names() []string {
 // leaves room for the extension and for the temporary suffix a download uses.
 const maxComponent = 200
 
+// deviceName matches what Windows takes for a device rather than a file, whatever extension
+// follows.
+var deviceName = regexp.MustCompile(`(?i)^(CON|PRN|AUX|NUL|(COM|LPT)[1-9¹²³]) ?(\.|$)`)
+
 // Sanitize makes s safe as one path component on every filesystem this runs on: the
 // separators and the characters Windows refuses are replaced, control characters dropped,
-// trailing dots and spaces trimmed, the length bounded. An empty result becomes "Unknown"
-// rather than nothing, since a nameless file would not be a file.
+// dots and spaces at either end trimmed, the length bounded. A Windows device name gets a
+// leading underscore on every system, so that a library can be moved between them. An empty
+// result becomes "Unknown" rather than nothing, since a nameless file would not be a file.
 func Sanitize(s string) string {
 	var b strings.Builder
 	for _, r := range s {
 		switch {
-		case r == '/' || r == '\\':
-			b.WriteRune('-')
-		case r == ':':
+		case r == '/' || r == '\\' || r == ':':
 			b.WriteRune('-')
 		case r == '*' || r == '?' || r == '"' || r == '<' || r == '>' || r == '|':
 			b.WriteRune('_')
@@ -81,7 +86,10 @@ func Sanitize(s string) string {
 	}
 	out := strings.Join(strings.Fields(b.String()), " ")
 	out = strings.TrimRight(out, ". ")
-	out = strings.TrimLeft(out, ".")
+	out = strings.TrimLeft(out, ". ")
+	if deviceName.MatchString(out) {
+		out = "_" + out
+	}
 	if len(out) > maxComponent {
 		out = truncate(out, maxComponent)
 	}
@@ -93,13 +101,11 @@ func Sanitize(s string) string {
 
 // truncate cuts at a rune boundary so a multi-byte character is never split.
 func truncate(s string, n int) string {
-	for n > 0 && n < len(s) && !isRuneStart(s[n]) {
+	for !utf8.RuneStart(s[n]) {
 		n--
 	}
 	return strings.TrimRight(s[:n], ". ")
 }
-
-func isRuneStart(b byte) bool { return b&0xC0 != 0x80 }
 
 // Number renders a track number padded to the width the album needs: two digits for anything
 // under a hundred tracks, more for the rare box set that runs longer.

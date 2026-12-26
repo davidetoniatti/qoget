@@ -15,6 +15,8 @@ func TestExpand(t *testing.T) {
 	for _, tc := range []struct{ template, want string }{
 		{naming.DefaultFolder, "Some Band - First Album (2023) [24B-96kHz]"},
 		{naming.DefaultTrack, "01. Opening Track"},
+		{"NUL", "_NUL"},
+		{"NUL - {album}", "NUL - First Album"},
 		{"{Artist}/{album}", "Some Band-First Album"},
 		{"{album} {missing}", "First Album"},
 		{"{unclosed", "{unclosed"},
@@ -34,7 +36,22 @@ func TestSanitize(t *testing.T) {
 		{"trailing dots...", "trailing dots"},
 		{"  spaced   out  ", "spaced out"},
 		{".hidden", "hidden"},
+		{"... And More", "And More"},
+		{". . spaced", "spaced"},
 		{"tab\there", "tabhere"},
+		{"NUL", "_NUL"},
+		{"Aux", "_Aux"},
+		{"..con", "_con"},
+		{"com1", "_com1"},
+		{"LPT9", "_LPT9"},
+		{"COM²", "_COM²"},
+		{"prn.live.flac", "_prn.live.flac"},
+		{"CON . x", "_CON . x"},
+		{"COM0", "COM0"},
+		{"COM10", "COM10"},
+		{"Contact", "Contact"},
+		{"Live NUL", "Live NUL"},
+		{"CON - Live", "CON - Live"},
 		{"Ïmaginary Ärtist — re:member", "Ïmaginary Ärtist — re-member"},
 	} {
 		if got := naming.Sanitize(tc.in); got != tc.want {
@@ -42,7 +59,10 @@ func TestSanitize(t *testing.T) {
 		}
 	}
 
-	long := naming.Sanitize(strings.Repeat("é", 300))
+	if got := naming.Sanitize("NUL." + strings.Repeat("a", 300)); len(got) != 200 {
+		t.Errorf("a long device name is cut to %d bytes, want 200", len(got))
+	}
+	long := naming.Sanitize("a" + strings.Repeat("é", 300))
 	if len(long) > 200 || !strings.HasSuffix(long, "é") {
 		t.Errorf("a long name is cut at a rune boundary: len=%d", len(long))
 	}

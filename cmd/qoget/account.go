@@ -2,13 +2,16 @@ package main
 
 import (
 	"bufio"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
+	"io"
 	"os"
 	"strings"
+	"time"
 
 	"golang.org/x/term"
 
@@ -36,41 +39,44 @@ The token is a JWT and expires; when downloads start failing with 401, repeat th
 // login is "qoget login": store the token and check it with user/get.
 func (env *environment) login(ctx context.Context, args []string) error {
 	fs := flag.NewFlagSet("login", flag.ContinueOnError)
-	fs.SetOutput(env.stderr)
+	fs.SetOutput(io.Discard) // main prints the error
 	fs.Usage = func() { fmt.Fprint(env.stderr, loginHelp) }
 	var token string
 	fs.StringVar(&token, "token", "", "the account's user_auth_token (asked for if missing)")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
-	cfg, err := config.Load(env.configPath)
+	if env.configErr != nil {
+		return env.configErr
+	}
+	cfg, err := config.LoadFile(env.configPath)
 	if err != nil {
 		return err
 	}
 
 	if token == "" {
 		fmt.Fprint(env.stdout, "Paste the user_auth_token (see \"qoget login -h\" for where to find it): ")
-		token, err = env.readSecret()
+		token, err = env.readSecret(ctx)
 		if err != nil {
 			return err
 		}
 		fmt.Fprintln(env.stdout)
 	}
-	token = strings.TrimSpace(strings.Trim(token, `"`))
+	token = strings.Trim(token, "\" \t\r\n")
 	if token == "" {
 		return errors.New("no token given")
 	}
 
-	client := qobuz.New(qobuz.Options{AuthToken: token, AppID: cfg.AppID, Secrets: cfg.Secrets})
+	client := qobuz.New(qobuz.Options{AuthToken: token})
 	user, err := client.User(ctx)
 	if err != nil {
-		return fmt.Errorf("the token was refused: %w", err)
+		return fmt.Errorf("could not check the token: %w", err)
 	}
 	cfg.AuthToken = token
 	if err := config.Save(env.configPath, cfg); err != nil {
 		return err
 	}
-	fmt.Fprintf(env.stdout, "logged in as %s (%s, user id %s)\n", orText(user.DisplayName, user.Email), user.Email, user.ID)
+	fmt.Fprintf(env.stdout, "logged in as %s (%s, user id %s)\n", cmp.Or(user.DisplayName, user.Email), user.Email, user.ID)
 	if user.Offer != "" {
 		state := "active"
 		if user.Canceled {
@@ -84,24 +90,84 @@ func (env *environment) login(ctx context.Context, args []string) error {
 
 // readSecret reads one line without echo when stdin is a terminal, and plainly otherwise so
 // a token can be piped in.
-func (env *environment) readSecret() (string, error) {
-	if f, ok := env.stdin.(*os.File); ok && term.IsTerminal(int(f.Fd())) {
-		data, err := term.ReadPassword(int(f.Fd()))
-		return string(data), err
+func (env *environment) readSecret(ctx context.Context) (string, error) {
+	f, ok := env.stdin.(*os.File)
+	if !ok || !term.IsTerminal(int(f.Fd())) {
+		return env.readLine(ctx)
 	}
-	line, err := bufio.NewReader(env.stdin).ReadString('\n')
-	if err != nil && line == "" {
+	fd := int(f.Fd())
+	state, err := term.GetState(fd)
+	if err != nil {
 		return "", err
 	}
-	return strings.TrimSpace(line), nil
+	token, err := env.await(ctx, func() (string, error) {
+		data, err := term.ReadPassword(fd)
+		return string(data), err
+	})
+	if ctx.Err() != nil {
+		// ReadPassword is still waiting, with the echo off, or is about to turn it off: a
+		// Restore before that would be undone.
+		awaitChange(fd, state)
+		_ = term.Restore(fd, state)
+	}
+	return token, err
+}
+
+// awaitChange waits for the terminal to leave state. It gives up soon, since no change comes
+// if the read never started or is already over, or if the echo was off to begin with.
+func awaitChange(fd int, state *term.State) {
+	for deadline := time.Now().Add(200 * time.Millisecond); time.Now().Before(deadline); time.Sleep(time.Millisecond) {
+		if now, err := term.GetState(fd); err != nil || *now != *state {
+			return
+		}
+	}
+}
+
+// readLine reads one line; the last one may lack its newline.
+func (env *environment) readLine(ctx context.Context) (string, error) {
+	return env.await(ctx, func() (string, error) {
+		line, err := bufio.NewReader(env.stdin).ReadString('\n')
+		if err != nil && line == "" {
+			return "", err
+		}
+		return strings.TrimSpace(line), nil
+	})
+}
+
+// await runs a read that knows nothing of ctx and gives up on it when ctx ends. The read
+// itself cannot be cancelled: it stays behind until the process exits, so an interrupted
+// command must not read stdin again. It is not started if ctx has ended already.
+func (env *environment) await(ctx context.Context, read func() (string, error)) (string, error) {
+	type answer struct {
+		text string
+		err  error
+	}
+	answers := make(chan answer, 1)
+	if ctx.Err() == nil {
+		go func() {
+			text, err := read()
+			answers <- answer{text, err}
+		}()
+	}
+	var got answer
+	select {
+	case got = <-answers:
+	case <-ctx.Done():
+	}
+	if ctx.Err() != nil {
+		// The cursor is still on the prompt's line.
+		fmt.Fprintln(env.stdout)
+		return "", context.Cause(ctx)
+	}
+	return got.text, got.err
 }
 
 const configHelp = `Usage: qoget config <show|path|set KEY VALUE|reset>
 
-  show             print the settings (token and secrets hidden)
+  show             print the settings (token hidden)
   path             print where the settings file is
   set KEY VALUE    change one setting
-  reset            write the defaults, keeping the token
+  reset            write the defaults, keeping the token (a broken file is kept as .bak, .bak.2, ...)
 
 Keys: %s
 
@@ -115,21 +181,46 @@ func (env *environment) configure(args []string) error {
 		fmt.Fprint(env.stdout, help)
 		return nil
 	}
-	cfg, err := config.Load(env.configPath)
+	switch args[0] {
+	case "show", "path", "set", "reset":
+	default:
+		fmt.Fprint(env.stderr, help)
+		return fmt.Errorf("unknown config command %q", args[0])
+	}
+	if env.configErr != nil {
+		return env.configErr
+	}
+	if args[0] == "path" {
+		fmt.Fprintln(env.stdout, env.configPath)
+		return nil
+	}
+	load := config.LoadFile
+	if args[0] == "show" {
+		load = config.Load
+	}
+	cfg, err := load(env.configPath)
+	var unread *os.PathError
+	if err != nil && args[0] == "reset" && !errors.As(err, &unread) {
+		// The file was read but makes no sense: the token in it, if any, is for the user to recover.
+		backup, backupErr := config.BackUp(env.configPath)
+		if backupErr != nil {
+			return backupErr
+		}
+		fmt.Fprintf(env.stdout, "%v\nthe broken file, with any token it holds, is kept as %s\n", err, backup)
+		cfg, err = config.Default(), nil
+	}
 	if err != nil {
 		return err
 	}
 	switch args[0] {
 	case "show":
-		data, err := json.MarshalIndent(cfg.Redacted(), "", "  ")
-		if err != nil {
+		out := json.NewEncoder(env.stdout)
+		out.SetEscapeHTML(false)
+		out.SetIndent("", "  ")
+		if err := out.Encode(cfg.Redacted()); err != nil {
 			return err
 		}
-		fmt.Fprintln(env.stdout, string(data))
 		fmt.Fprintf(env.stdout, "\n%s\n", env.configPath)
-		return nil
-	case "path":
-		fmt.Fprintln(env.stdout, env.configPath)
 		return nil
 	case "set":
 		if len(args) != 3 {
@@ -144,23 +235,25 @@ func (env *environment) configure(args []string) error {
 		}
 		fmt.Fprintf(env.stdout, "%s set\n", strings.ToLower(args[1]))
 		return nil
-	case "reset":
+	default: // reset
 		fresh := config.Default()
 		fresh.AuthToken = cfg.AuthToken
 		if err := config.Save(env.configPath, fresh); err != nil {
 			return err
 		}
-		fmt.Fprintf(env.stdout, "defaults written to %s (token kept)\n", env.configPath)
+		kept := ""
+		if fresh.AuthToken != "" {
+			kept = " (token kept)"
+		}
+		fmt.Fprintf(env.stdout, "defaults written to %s%s\n", env.configPath, kept)
 		return nil
 	}
-	fmt.Fprint(env.stderr, help)
-	return fmt.Errorf("unknown config command %q", args[0])
 }
 
 // history is "qoget history": what has been downloaded, or forget it all.
 func (env *environment) history(args []string) error {
 	fs := flag.NewFlagSet("history", flag.ContinueOnError)
-	fs.SetOutput(env.stderr)
+	fs.SetOutput(io.Discard) // main prints the error
 	fs.Usage = func() {
 		fmt.Fprintln(env.stderr, "Usage: qoget history [-purge]\n\nLists what has been downloaded (kind:id per line); -purge forgets it all.")
 	}
@@ -169,7 +262,10 @@ func (env *environment) history(args []string) error {
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
-	path := config.HistoryPath()
+	path, err := config.HistoryPath()
+	if err != nil {
+		return err
+	}
 	if purge {
 		if err := history.Purge(path); err != nil {
 			return err

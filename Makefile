@@ -1,9 +1,8 @@
 BINARY  := qoget
-MODULE  := github.com/davidetoniatti/qoget
 VERSION ?= $(shell git describe --tags --always --dirty 2>/dev/null || echo dev)
 LDFLAGS := -s -w -X main.version=$(VERSION)
 
-.PHONY: all build install test lint fmt vet check clean
+.PHONY: all build install test fmt vet check clean
 
 all: check build
 

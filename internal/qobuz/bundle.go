@@ -17,7 +17,7 @@ var (
 	bundlePattern     = regexp.MustCompile(`(?i)<script src="(/resources/[^"]+bundle\.js)"></script>`)
 	appIDPattern      = regexp.MustCompile(`production:\{api:\{appId:"(\d{9})",appSecret:"\w{32}"`)
 	seedPattern       = regexp.MustCompile(`(?i)[a-z]\.initialSeed\("([\w=]+)",window\.utimezone\.([a-z]+)\)`)
-	infoExtrasPattern = `(?i)name:"\w+/(%s)",info:"([\w=]+)",extras:"([\w=]+)"`
+	infoExtrasPattern = regexp.MustCompile(`(?i)name:"\w+/([a-z]+)",info:"([\w=]+)",extras:"([\w=]+)"`)
 )
 
 // secretTailLength is how much of each assembled secret is padding the player appends.
@@ -37,10 +37,10 @@ type bundle struct {
 // timezone. Which set signs successfully depends on the account, so all of them are kept
 // and tried in turn; the first two are swapped because the player itself prefers the
 // second.
-func fetchBundle(ctx context.Context, client *http.Client, playURL, userAgent string) (*bundle, error) {
-	login, err := getText(ctx, client, playURL+"/login", userAgent)
+func fetchBundle(ctx context.Context, client *http.Client, playURL string) (*bundle, error) {
+	login, err := getText(ctx, client, playURL+"/login")
 	if err != nil {
-		return nil, fmt.Errorf("qobuz: fetch login page: %w", err)
+		return nil, err
 	}
 
 	path := bundlePattern.FindStringSubmatch(login)
@@ -48,9 +48,9 @@ func fetchBundle(ctx context.Context, client *http.Client, playURL, userAgent st
 		return nil, fmt.Errorf("qobuz: no player bundle in %s/login", playURL)
 	}
 
-	js, err := getText(ctx, client, playURL+path[1], userAgent)
+	js, err := getText(ctx, client, playURL+path[1])
 	if err != nil {
-		return nil, fmt.Errorf("qobuz: fetch player bundle: %w", err)
+		return nil, err
 	}
 
 	appID := appIDPattern.FindStringSubmatch(js)
@@ -94,16 +94,7 @@ func extractSecrets(js string) ([]string, error) {
 		sets[0], sets[1] = sets[1], sets[0]
 	}
 
-	quoted := make([]string, 0, len(sets))
-	for _, set := range sets {
-		quoted = append(quoted, regexp.QuoteMeta(set.timezone))
-	}
-	pattern, err := regexp.Compile(fmt.Sprintf(infoExtrasPattern, strings.Join(quoted, "|")))
-	if err != nil {
-		return nil, fmt.Errorf("qobuz: build secret pattern: %w", err)
-	}
-
-	for _, m := range pattern.FindAllStringSubmatch(js, -1) {
+	for _, m := range infoExtrasPattern.FindAllStringSubmatch(js, -1) {
 		// The swap above invalidated the positions in known, so match on the timezone.
 		timezone := strings.ToLower(m[1])
 		for i := range sets {
@@ -120,7 +111,7 @@ func extractSecrets(js string) ([]string, error) {
 		if len(assembled) <= secretTailLength {
 			continue
 		}
-		decoded, err := decodeBase64(assembled[:len(assembled)-secretTailLength])
+		decoded, err := base64.RawStdEncoding.DecodeString(strings.TrimRight(assembled[:len(assembled)-secretTailLength], "="))
 		if err != nil {
 			// One unusable timezone is normal; another one usually signs.
 			continue
@@ -133,37 +124,28 @@ func extractSecrets(js string) ([]string, error) {
 	return secrets, nil
 }
 
-// decodeBase64 decodes a fragment the player left unpadded.
-func decodeBase64(s string) ([]byte, error) {
-	s = strings.TrimSpace(s)
-	if remainder := len(s) % 4; remainder > 0 {
-		s += strings.Repeat("=", 4-remainder)
-	}
-	return base64.StdEncoding.DecodeString(s)
-}
-
-func getText(ctx context.Context, client *http.Client, url, userAgent string) (string, error) {
+func getText(ctx context.Context, client *http.Client, url string) (string, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
 	if err != nil {
-		return "", err
+		return "", fmt.Errorf("qobuz: build request: %w", err)
 	}
-	req.Header.Set("User-Agent", userAgent)
+	req.Header.Set("User-Agent", defaultUserAgent)
 
 	resp, err := client.Do(req)
 	if err != nil {
-		return "", err
+		return "", fmt.Errorf("qobuz: %w", err)
 	}
 	defer func() { _ = resp.Body.Close() }()
 
 	if resp.StatusCode != http.StatusOK {
-		return "", fmt.Errorf("%s returned %d", url, resp.StatusCode)
+		return "", &statusError{path: url, code: resp.StatusCode, message: http.StatusText(resp.StatusCode)}
 	}
 
 	// The bundle is several megabytes; the limit is there to stop a redirect to something
 	// unbounded, not to bound the bundle itself.
 	body, err := io.ReadAll(io.LimitReader(resp.Body, 32<<20))
 	if err != nil {
-		return "", err
+		return "", fmt.Errorf("qobuz: %s: read response: %w", url, err)
 	}
 	return string(body), nil
 }
